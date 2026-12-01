@@ -126,10 +126,16 @@ func (s *Store) Resolve(filePath string) (string, bool) {
 			}
 			// Try cache
 			if cached, ok := s.lookupCache(entry.URL); ok {
+				if err := preserveSchemaBaseURI(cached, entry.URL); err != nil {
+					return entry.URL, true
+				}
 				return cached, true
 			}
 			// Fetch and cache
 			if cached, err := s.fetchAndCache(entry.URL); err == nil {
+				if err := preserveSchemaBaseURI(cached, entry.URL); err != nil {
+					return entry.URL, true
+				}
 				return cached, true
 			}
 			// Fall back to remote URL (no cache available)
@@ -187,6 +193,30 @@ func (s *Store) cachePathForURL(schemaURL string) (string, error) {
 		return "", err
 	}
 	return filepath.Join(s.cacheDir, parsed.Host, parsed.Path), nil
+}
+
+func preserveSchemaBaseURI(schemaPath, schemaURL string) error {
+	data, err := os.ReadFile(schemaPath)
+	if err != nil {
+		return err
+	}
+	var schema map[string]json.RawMessage
+	if err = json.Unmarshal(data, &schema); err != nil {
+		return err
+	}
+	if schema == nil || schema["$id"] != nil {
+		return nil
+	}
+	id, err := json.Marshal(schemaURL)
+	if err != nil {
+		return err
+	}
+	schema["$id"] = id
+	data, err = json.Marshal(schema)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(schemaPath, data, 0600)
 }
 
 func (s *Store) lookupCache(schemaURL string) (string, bool) {
