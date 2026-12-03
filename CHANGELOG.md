@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Resolve `vscode://` schema references (for example in the devcontainer schema) so validation succeeds outside VS Code (closes #735).
 - Decode Properties Unicode escape sequences using their 16-bit encoding range.
 - Fix MegaLinter OSV and Trivy failures by upgrading Go and vulnerable dependencies, enabling compatible Go toolchain selection, and removing obsolete OSV ignores.
 - Check for the latest Go 1.26 patch in CI instead of selecting an older cached toolchain that does not satisfy go.mod.
