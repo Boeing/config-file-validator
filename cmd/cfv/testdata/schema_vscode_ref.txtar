@@ -1,0 +1,16 @@
+# A schema referencing a vscode:// virtual schema does not fail to compile
+exec cfv check --no-config --schema-map=good.json:schema.json good.json
+stdout '✓'
+! stdout '×'
+
+# Other keywords in the schema are still enforced
+! exec cfv check --no-config --schema-map=bad.json:schema.json bad.json
+stdout '×'
+! stdout 'URLLoader'
+
+-- good.json --
+{ "name": "dev", "settings": { "editor.tabSize": 2 } }
+-- bad.json --
+{ "name": 1 }
+-- schema.json --
+{"type": "object", "properties": {"name": {"type": "string"}, "settings": {"$ref": "vscode://schemas/settings/machine"}}}
