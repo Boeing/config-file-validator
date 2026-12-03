@@ -1121,6 +1121,33 @@ func Test_instanceLocationToContext(t *testing.T) {
 	}
 }
 
+func Test_JSONSchemaValidate_vscodeScheme(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	schemaPath := filepath.Join(dir, "schema.json")
+	schema := `{
+		"type": "object",
+		"properties": {
+			"name": {"type": "string"},
+			"settings": {"$ref": "vscode://schemas/settings/machine"}
+		}
+	}`
+	require.NoError(t, os.WriteFile(schemaPath, []byte(schema), 0o600))
+	schemaURL := tools.FileURL(schemaPath)
+
+	t.Run("valid document", func(t *testing.T) {
+		ok, err := JSONSchemaValidate(schemaURL, []byte(`{"name":"x","settings":{"editor.tabSize":2}}`))
+		require.NoError(t, err)
+		require.True(t, ok)
+	})
+
+	t.Run("other keywords still enforced", func(t *testing.T) {
+		ok, err := JSONSchemaValidate(schemaURL, []byte(`{"name":1,"settings":{}}`))
+		require.Error(t, err)
+		require.False(t, ok)
+	})
+}
+
 func Test_schemaHTTPLoader(t *testing.T) {
 	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
