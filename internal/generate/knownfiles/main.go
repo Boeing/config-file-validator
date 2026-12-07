@@ -25,7 +25,7 @@ import (
 )
 
 const (
-	linguistSHA = "d456527fe93355baa28c3c29d542c97282b61bc7" // DevSkim: ignore DS173237 - this is a commit SHA, not a secret
+	linguistSHA = "a222cb962aa0ee107021a2a5f612e37b2dca8383" // DevSkim: ignore DS173237 - this is a commit SHA, not a secret
 	linguistURL = "https://raw.githubusercontent.com/github-linguist/linguist/" + linguistSHA + "/lib/linguist/languages.yml"
 	outputFile  = "known_files_gen.go"
 )
