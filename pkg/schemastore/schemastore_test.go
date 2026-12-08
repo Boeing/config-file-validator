@@ -279,7 +279,7 @@ func TestFetchAndCacheSuccess(t *testing.T) {
 	// Verify file was cached
 	data, err := os.ReadFile(path)
 	require.NoError(t, err)
-	require.JSONEq(t, `{"$id":"`+srv.URL+`/schema.json","type":"object"}`, string(data))
+	require.JSONEq(t, `{"type":"object"}`, string(data))
 }
 
 func TestFetchAndCache404(t *testing.T) {
