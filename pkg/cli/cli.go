@@ -360,7 +360,7 @@ func (c *CLI) validateSchema(v validator.Validator, content []byte, filePath str
 	}
 
 	if schemaPath, ok := c.lookupSchemaMap(filePath); ok {
-		valid, skipped, err := validateWithExternal(v, content, schemaPath)
+		valid, skipped, err := validateWithExternal(v, content, schemaPath, nil)
 		if skipped {
 			if c.requireSchema {
 				return false, nil, &validator.SchemaErrors{
@@ -374,7 +374,7 @@ func (c *CLI) validateSchema(v validator.Validator, content []byte, filePath str
 
 	if c.schemaStore != nil {
 		if schemaPath, ok := c.schemaStore.Resolve(filePath); ok {
-			valid, _, err := validateWithExternal(v, content, schemaPath)
+			valid, _, err := validateWithExternal(v, content, schemaPath, c.schemaStore)
 			return valid, nil, err
 		}
 	}
@@ -416,7 +416,12 @@ func (c *CLI) lookupSchemaMap(filePath string) (string, bool) {
 	return "", false
 }
 
-func validateWithExternal(v validator.Validator, content []byte, schemaPath string) (valid bool, skipped bool, err error) {
+func validateWithExternal(
+	v validator.Validator,
+	content []byte,
+	schemaPath string,
+	loader validator.JSONSchemaURLLoader,
+) (valid bool, skipped bool, err error) {
 	if _, ok := v.(validator.XMLSchemaValidator); ok {
 		absSchema, err := filepath.Abs(schemaPath)
 		if err != nil {
@@ -441,7 +446,7 @@ func validateWithExternal(v validator.Validator, content []byte, schemaPath stri
 		return false, false, err
 	}
 
-	valid, err = validator.JSONSchemaValidate(schemaURL, docJSON)
+	valid, err = validator.JSONSchemaValidateWithLoader(schemaURL, docJSON, loader)
 	return valid, false, err
 }
 
@@ -589,6 +594,13 @@ func (c *CLI) resolveSchemaBytes(v validator.Validator, filePath string) []byte 
 	// Check SchemaStore.
 	if c.schemaStore != nil {
 		if schemaPath, ok := c.schemaStore.Resolve(filePath); ok {
+			if strings.HasPrefix(schemaPath, "http://") || strings.HasPrefix(schemaPath, "https://") {
+				data, err := c.schemaStore.LoadBytes(schemaPath)
+				if err == nil {
+					return data
+				}
+				return nil
+			}
 			data, err := os.ReadFile(schemaPath)
 			if err == nil {
 				return data
