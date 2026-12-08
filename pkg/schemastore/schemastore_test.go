@@ -208,7 +208,7 @@ func TestLookupCacheHit(t *testing.T) {
 
 	path, found := store.Resolve("/project/config.json")
 	require.True(t, found)
-	require.Equal(t, cachedPath, path)
+	require.Equal(t, "https://example.com/schemas/config.json", path)
 }
 
 func TestLookupCacheExpired(t *testing.T) {
@@ -274,10 +274,12 @@ func TestFetchAndCacheSuccess(t *testing.T) {
 
 	path, found := store.Resolve("/project/config.json")
 	require.True(t, found)
-	require.Contains(t, path, "schema.json")
+	require.Equal(t, srv.URL+"/schema.json", path)
 
 	// Verify file was cached
-	data, err := os.ReadFile(path)
+	cachePath, err := store.cachePathForURL(srv.URL + "/schema.json")
+	require.NoError(t, err)
+	data, err := os.ReadFile(cachePath)
 	require.NoError(t, err)
 	require.JSONEq(t, `{"type":"object"}`, string(data))
 }
