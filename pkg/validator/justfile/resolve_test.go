@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -232,6 +233,44 @@ func TestResolveImportRelativePath(t *testing.T) {
 	expected := filepath.Join("/some/dir", "relative.just")
 	if result != expected {
 		t.Errorf("expected joined path %q, got %q", expected, result)
+	}
+}
+
+func TestResolveImportBackslashLeadingPath(t *testing.T) {
+	// On Windows, a leading backslash is a volume-less rooted path and must remain unchanged.
+	winResult := resolveImportPathForOS(`C:\some\dir`, `\dependency.just`, "windows")
+	if winResult != `\dependency.just` {
+		t.Errorf("expected Windows volume-less rooted path unchanged, got %q", winResult)
+	}
+
+	// On Unix, a leading backslash is a valid relative filename and must resolve beside the importing Justfile.
+	unixResult := resolveImportPathForOS("/some/dir", `\dependency.just`, "linux")
+	expected := filepath.Join("/some/dir", `\dependency.just`)
+	if unixResult != expected {
+		t.Errorf("expected Unix backslash-leading import to resolve to %q, got %q", expected, unixResult)
+	}
+
+	if runtime.GOOS != "windows" {
+		if got := resolveImportPath("/some/dir", `\dependency.just`); got != expected {
+			t.Errorf("expected resolveImportPath on Unix to return %q, got %q", expected, got)
+		}
+
+		dir := t.TempDir()
+		depPath := filepath.Join(dir, `\dependency.just`)
+		if err := writeTestFile(depPath, []byte("dep:\n    echo ok\n")); err != nil {
+			t.Fatal(err)
+		}
+		mainPath := filepath.Join(dir, "justfile")
+		if err := writeTestFile(mainPath, []byte("import '\\dependency.just'\nbuild:\n    echo main\n")); err != nil {
+			t.Fatal(err)
+		}
+		jf, err := ParseFile(mainPath)
+		if err != nil {
+			t.Fatalf("ParseFile failed: %v", err)
+		}
+		if len(jf.Imports) != 1 || jf.Imports[0].Justfile == nil {
+			t.Fatalf("expected backslash-leading relative import to resolve beside justfile")
+		}
 	}
 }
 
