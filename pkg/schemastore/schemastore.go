@@ -124,12 +124,15 @@ func (s *Store) Resolve(filePath string) (string, bool) {
 			if entry.URL == "" {
 				continue
 			}
-			// Populate cache if needed (for future offline/perf work),
-			// but always return the original URL so the compiler resolves
-			// relative $ref against the remote location.
-			if _, ok := s.lookupCache(entry.URL); !ok {
-				s.fetchAndCache(entry.URL) //nolint:errcheck // best-effort cache
+			// Try cache
+			if cached, ok := s.lookupCache(entry.URL); ok {
+				return cached, true
 			}
+			// Fetch and cache
+			if cached, err := s.fetchAndCache(entry.URL); err == nil {
+				return cached, true
+			}
+			// Fall back to remote URL (no cache available)
 			return entry.URL, true
 		}
 	}
