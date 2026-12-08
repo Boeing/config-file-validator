@@ -1,0 +1,12 @@
+# A YAML file whose schema comment references a vscode:// virtual schema is reported as partially validated
+exec cfv check --no-config config.yaml
+stdout '✓'
+stdout 'note: partially schema validated: skipped 1 vscode:// schema reference\(s\) that are only available inside VS Code: vscode://schemas/settings/machine'
+
+-- config.yaml --
+# yaml-language-server: $schema=schema.json
+name: dev
+settings:
+  editor.tabSize: 2
+-- schema.json --
+{"type": "object", "properties": {"name": {"type": "string"}, "settings": {"$ref": "vscode://schemas/settings/machine"}}}

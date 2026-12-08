@@ -1148,6 +1148,32 @@ func Test_JSONSchemaValidate_vscodeScheme(t *testing.T) {
 	})
 }
 
+func Test_JSONSchemaValidateWithSkippedRefs(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	schemaPath := filepath.Join(dir, "schema.json")
+	schema := `{
+		"type": "object",
+		"properties": {
+			"a": {"$ref": "vscode://schemas/settings/machine"},
+			"b": {"$ref": "vscode://schemas/settings/user"}
+		}
+	}`
+	require.NoError(t, os.WriteFile(schemaPath, []byte(schema), 0o600))
+
+	ok, skipped, err := JSONSchemaValidateWithSkippedRefs(tools.FileURL(schemaPath), []byte(`{"a":1,"b":2}`))
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.Equal(t, []string{"vscode://schemas/settings/machine", "vscode://schemas/settings/user"}, skipped)
+
+	plainPath := filepath.Join(dir, "plain.json")
+	require.NoError(t, os.WriteFile(plainPath, []byte(`{"type": "object"}`), 0o600))
+	ok, skipped, err = JSONSchemaValidateWithSkippedRefs(tools.FileURL(plainPath), []byte(`{}`))
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.Empty(t, skipped)
+}
+
 func Test_schemaHTTPLoader(t *testing.T) {
 	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

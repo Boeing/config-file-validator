@@ -2,6 +2,7 @@
 exec cfv check --no-config --schema-map=good.json:schema.json good.json
 stdout '✓'
 ! stdout '×'
+stdout 'note: partially schema validated: skipped 1 vscode:// schema reference\(s\) that are only available inside VS Code: vscode://schemas/settings/machine'
 
 # Other keywords in the schema are still enforced
 ! exec cfv check --no-config --schema-map=bad.json:schema.json bad.json

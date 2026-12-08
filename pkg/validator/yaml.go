@@ -88,28 +88,36 @@ func checkJSONRepresentable(v any) error {
 }
 
 // ValidateSchema validates YAML against a JSON Schema referenced via comment.
-func (YAMLValidator) ValidateSchema(b []byte, filePath string) (bool, error) {
+func (v YAMLValidator) ValidateSchema(b []byte, filePath string) (bool, error) {
+	valid, _, err := v.ValidateSchemaWithSkippedRefs(b, filePath)
+	return valid, err
+}
+
+// ValidateSchemaWithSkippedRefs is like ValidateSchema and also returns the
+// vscode:// schema references that were skipped because they are only available
+// inside Visual Studio Code.
+func (YAMLValidator) ValidateSchemaWithSkippedRefs(b []byte, filePath string) (bool, []string, error) {
 	schemaURL := extractYAMLSchemaComment(b)
 	if schemaURL == "" {
-		return true, ErrNoSchema
+		return true, nil, ErrNoSchema
 	}
 
 	var doc any
 	if err := yaml.Unmarshal(b, &doc); err != nil {
-		return false, err
+		return false, nil, err
 	}
 
 	if err := checkJSONRepresentable(doc); err != nil {
-		return false, err
+		return false, nil, err
 	}
 
 	docJSON, err := json.Marshal(doc)
 	if err != nil {
-		return false, err
+		return false, nil, err
 	}
 
 	posMap := buildYAMLPositionMap(b)
-	return JSONSchemaValidateWithPositions(resolveSchemaURL(schemaURL, filePath), docJSON, posMap)
+	return validateJSONSchema(resolveSchemaURL(schemaURL, filePath), docJSON, posMap)
 }
 
 // extractYAMLSchemaComment scans for the yaml-language-server schema modeline:

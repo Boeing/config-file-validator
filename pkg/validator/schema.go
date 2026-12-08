@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -24,6 +25,15 @@ type SourcePosition struct {
 
 // JSONSchemaValidate validates docJSON against the schema at schemaURL.
 func JSONSchemaValidate(schemaURL string, docJSON []byte) (bool, error) {
+	valid, _, err := validateJSONSchema(schemaURL, docJSON, nil)
+	return valid, err
+}
+
+// JSONSchemaValidateWithSkippedRefs is like JSONSchemaValidate and also returns
+// the vscode:// schema references that were skipped because they are only
+// available inside Visual Studio Code. When the list is not empty, the
+// document was only partially schema validated.
+func JSONSchemaValidateWithSkippedRefs(schemaURL string, docJSON []byte) (bool, []string, error) {
 	return validateJSONSchema(schemaURL, docJSON, nil)
 }
 
@@ -31,17 +41,20 @@ func JSONSchemaValidate(schemaURL string, docJSON []byte) (bool, error) {
 // annotates errors with source positions from posMap. The map keys are
 // context strings like "(root).name".
 func JSONSchemaValidateWithPositions(schemaURL string, docJSON []byte, posMap map[string]SourcePosition) (bool, error) {
-	return validateJSONSchema(schemaURL, docJSON, posMap)
+	valid, _, err := validateJSONSchema(schemaURL, docJSON, posMap)
+	return valid, err
 }
 
 // schemaHTTPTimeout is the timeout for fetching remote schemas over HTTP.
 const schemaHTTPTimeout = 10 * time.Second
 
-func validateJSONSchema(schemaURL string, docJSON []byte, posMap map[string]SourcePosition) (bool, error) {
+func validateJSONSchema(schemaURL string, docJSON []byte, posMap map[string]SourcePosition) (bool, []string, error) {
 	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(docJSON))
 	if err != nil {
-		return false, fmt.Errorf("schema validation error: %w", err)
+		return false, nil, fmt.Errorf("schema validation error: %w", err)
 	}
+
+	vscodeLoader := &vscodeSchemaLoader{}
 
 	c := jsonschema.NewCompiler()
 	c.DefaultDraft(jsonschema.Draft7)
@@ -50,22 +63,23 @@ func validateJSONSchema(schemaURL string, docJSON []byte, posMap map[string]Sour
 		"file":   jsonschema.FileLoader{},
 		"http":   &schemaHTTPLoader{client: &http.Client{Timeout: schemaHTTPTimeout}},
 		"https":  &schemaHTTPLoader{client: &http.Client{Timeout: schemaHTTPTimeout}},
-		"vscode": vscodeSchemaLoader{},
+		"vscode": vscodeLoader,
 	})
 
 	sch, err := c.Compile(schemaURL)
 	if err != nil {
-		return false, fmt.Errorf("schema validation error: %w", err)
+		return false, nil, fmt.Errorf("schema validation error: %w", err)
 	}
 
+	skipped := vscodeLoader.refs()
 	err = sch.Validate(doc)
 	if err == nil {
-		return true, nil
+		return true, skipped, nil
 	}
 
 	var verr *jsonschema.ValidationError
 	if !errors.As(err, &verr) {
-		return false, fmt.Errorf("schema validation error: %w", err)
+		return false, skipped, fmt.Errorf("schema validation error: %w", err)
 	}
 
 	basic := verr.BasicOutput()
@@ -86,9 +100,9 @@ func validateJSONSchema(schemaURL string, docJSON []byte, posMap map[string]Sour
 		positions = append(positions, pos)
 	}
 	if len(errs) == 0 {
-		return false, fmt.Errorf("schema validation error: %w", err)
+		return false, skipped, fmt.Errorf("schema validation error: %w", err)
 	}
-	return false, &SchemaErrors{Prefix: "schema validation failed: ", Items: errs, Positions: positions}
+	return false, skipped, &SchemaErrors{Prefix: "schema validation failed: ", Items: errs, Positions: positions}
 }
 
 // instanceLocationToContext converts a JSON pointer instance location string
@@ -127,10 +141,22 @@ func (l *schemaHTTPLoader) Load(schemaURL string) (any, error) {
 // Studio Code at runtime and cannot be fetched anywhere else, so references to
 // them are resolved to a schema that accepts any value instead of failing the
 // whole compilation.
-type vscodeSchemaLoader struct{}
+type vscodeSchemaLoader struct {
+	skipped []string
+}
 
-func (vscodeSchemaLoader) Load(string) (any, error) {
+func (l *vscodeSchemaLoader) Load(schemaURL string) (any, error) {
+	if !slices.Contains(l.skipped, schemaURL) {
+		l.skipped = append(l.skipped, schemaURL)
+	}
 	return true, nil
+}
+
+// refs returns the vscode:// references that were skipped, sorted.
+func (l *vscodeSchemaLoader) refs() []string {
+	refs := slices.Clone(l.skipped)
+	slices.Sort(refs)
+	return refs
 }
 
 func resolveSchemaURL(schemaURL, filePath string) string {
