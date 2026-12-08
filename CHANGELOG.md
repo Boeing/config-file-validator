@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Resolve relative references against the original remote URL instead of the local cache path.
+- Fix relative references in remote SchemaStore schemas by resolving them against the original URL, reusing cached schema content.
 - Decode Properties Unicode escape sequences using their 16-bit encoding range.
 - Accept indented multi-line INI values (`.flake8`, `.coveragerc`, `pytest.ini`, `tox.ini`) and keep them intact when formatting, instead of reporting a syntax error or splitting continuation lines into new keys.
 - Fix MegaLinter OSV and Trivy failures by upgrading Go and vulnerable dependencies, enabling compatible Go toolchain selection, and removing obsolete OSV ignores.
