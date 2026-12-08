@@ -126,15 +126,14 @@ func TestLookupMissingSchemaFile(t *testing.T) {
 		{FileMatch: []string{"package.json"}, URL: "https://www.schemastore.org/package.json"},
 	}
 	dir := setupTestBundle(t, entries)
-	// Don't write the schema file — should fall back to remote URL or cache
+	// Don't write the schema file — remote schemas retain their source URL.
 
 	store, err := Open(dir)
 	require.NoError(t, err)
 
 	path, found := store.Resolve("/project/package.json")
 	require.True(t, found)
-	// Result is either a cached local path or the remote URL
-	require.Contains(t, path, "package.json")
+	require.Equal(t, "https://www.schemastore.org/package.json", path)
 }
 
 func TestLookupGlobStarJson(t *testing.T) {
@@ -169,8 +168,7 @@ func TestOpenEmbeddedLookupReturnsRemoteURL(t *testing.T) {
 	// package.json is in the SchemaStore catalog
 	path, found := store.Resolve("/project/package.json")
 	require.True(t, found)
-	// Result is either a cached local path or the remote URL
-	require.Contains(t, path, "package.json")
+	require.Equal(t, "https://www.schemastore.org/package.json", path)
 }
 
 func TestLookupLocalPriorityOverRemote(t *testing.T) {
@@ -189,7 +187,7 @@ func TestLookupLocalPriorityOverRemote(t *testing.T) {
 	require.Equal(t, localPath, path)
 }
 
-func TestLookupCacheHit(t *testing.T) {
+func TestResolveRemoteURLWhenCached(t *testing.T) {
 	t.Parallel()
 	cacheDir := t.TempDir()
 
@@ -208,53 +206,62 @@ func TestLookupCacheHit(t *testing.T) {
 
 	path, found := store.Resolve("/project/config.json")
 	require.True(t, found)
-	require.Equal(t, cachedPath, path)
+	require.Equal(t, "https://example.com/schemas/config.json", path)
 }
 
-func TestLookupCacheExpired(t *testing.T) {
+func TestLoadExpiredCacheFetchesRemote(t *testing.T) {
 	t.Parallel()
+
+	requestCount := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requestCount++
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer srv.Close()
+
 	cacheDir := t.TempDir()
 
 	store := &Store{
-		entries: []catalogEntry{
-			{FileMatch: []string{"config.json"}, URL: "https://example.com/nonexistent.json"},
-		},
 		cacheDir: cacheDir,
-		cacheTTL: 0, // expired immediately
-		client:   &http.Client{},
+		cacheTTL: defaultCacheTTL,
+		client:   srv.Client(),
 	}
 
 	// Pre-populate cache with old mtime
-	cachedPath := filepath.Join(cacheDir, "example.com", "nonexistent.json")
+	cachedPath, err := store.cachePathForURL(srv.URL + "/nonexistent.json")
+	require.NoError(t, err)
 	require.NoError(t, os.MkdirAll(filepath.Dir(cachedPath), 0755))
 	require.NoError(t, os.WriteFile(cachedPath, []byte(`{"type":"object"}`), 0600))
 	oldTime := time.Now().Add(-48 * time.Hour)
 	require.NoError(t, os.Chtimes(cachedPath, oldTime, oldTime))
 
-	// Cache is expired, fetch will fail (fake URL), falls back to remote URL
-	path, found := store.Resolve("/project/config.json")
-	require.True(t, found)
-	require.Equal(t, "https://example.com/nonexistent.json", path)
+	// Expired cache entries are fetched again instead of being served.
+	_, err = store.LoadBytes(srv.URL + "/nonexistent.json")
+	require.ErrorContains(t, err, "HTTP 500")
+	require.Equal(t, 1, requestCount)
 }
 
-func TestLookupNoCacheDir(t *testing.T) {
+func TestLoadWithoutCacheDir(t *testing.T) {
 	t.Parallel()
 
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"type":"object"}`))
+	}))
+	defer srv.Close()
+
 	store := &Store{
-		entries: []catalogEntry{
-			{FileMatch: []string{"config.json"}, URL: "https://example.com/nonexistent.json"},
-		},
 		cacheDir: "",
 		cacheTTL: defaultCacheTTL,
+		client:   srv.Client(),
 	}
 
-	// No cache dir, fetch will fail, falls back to remote URL
-	path, found := store.Resolve("/project/config.json")
-	require.True(t, found)
-	require.Equal(t, "https://example.com/nonexistent.json", path)
+	data, err := store.LoadBytes(srv.URL + "/schema.json")
+	require.NoError(t, err)
+	require.JSONEq(t, `{"type":"object"}`, string(data))
 }
 
-func TestFetchAndCacheSuccess(t *testing.T) {
+func TestLoadFetchesAndCaches(t *testing.T) {
 	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -264,25 +271,24 @@ func TestFetchAndCacheSuccess(t *testing.T) {
 
 	cacheDir := t.TempDir()
 	store := &Store{
-		entries: []catalogEntry{
-			{FileMatch: []string{"config.json"}, URL: srv.URL + "/schema.json"},
-		},
 		cacheDir: cacheDir,
 		cacheTTL: defaultCacheTTL,
 		client:   srv.Client(),
 	}
 
-	path, found := store.Resolve("/project/config.json")
-	require.True(t, found)
-	require.Contains(t, path, "schema.json")
-
-	// Verify file was cached
-	data, err := os.ReadFile(path)
+	schemaURL := srv.URL + "/schema.json"
+	data, err := store.LoadBytes(schemaURL)
 	require.NoError(t, err)
 	require.JSONEq(t, `{"type":"object"}`, string(data))
+
+	cachedPath, ok := store.lookupCache(schemaURL)
+	require.True(t, ok)
+	cachedData, err := os.ReadFile(cachedPath)
+	require.NoError(t, err)
+	require.JSONEq(t, string(data), string(cachedData))
 }
 
-func TestFetchAndCache404(t *testing.T) {
+func TestLoadNotFound(t *testing.T) {
 	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
@@ -291,21 +297,16 @@ func TestFetchAndCache404(t *testing.T) {
 
 	cacheDir := t.TempDir()
 	store := &Store{
-		entries: []catalogEntry{
-			{FileMatch: []string{"config.json"}, URL: srv.URL + "/missing.json"},
-		},
 		cacheDir: cacheDir,
 		cacheTTL: defaultCacheTTL,
 		client:   srv.Client(),
 	}
 
-	// Fetch fails, falls back to remote URL
-	path, found := store.Resolve("/project/config.json")
-	require.True(t, found)
-	require.Equal(t, srv.URL+"/missing.json", path)
+	_, err := store.LoadBytes(srv.URL + "/missing.json")
+	require.ErrorContains(t, err, "HTTP 404")
 }
 
-func TestFetchAndCache500(t *testing.T) {
+func TestLoadServerError(t *testing.T) {
 	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
@@ -314,37 +315,29 @@ func TestFetchAndCache500(t *testing.T) {
 
 	cacheDir := t.TempDir()
 	store := &Store{
-		entries: []catalogEntry{
-			{FileMatch: []string{"config.json"}, URL: srv.URL + "/error.json"},
-		},
 		cacheDir: cacheDir,
 		cacheTTL: defaultCacheTTL,
 		client:   srv.Client(),
 	}
 
-	path, found := store.Resolve("/project/config.json")
-	require.True(t, found)
-	require.Equal(t, srv.URL+"/error.json", path)
+	_, err := store.LoadBytes(srv.URL + "/error.json")
+	require.ErrorContains(t, err, "HTTP 500")
 }
 
-func TestFetchAndCacheNetworkError(t *testing.T) {
+func TestLoadNetworkError(t *testing.T) {
 	t.Parallel()
 	cacheDir := t.TempDir()
 	store := &Store{
-		entries: []catalogEntry{
-			{FileMatch: []string{"config.json"}, URL: "http://127.0.0.1:1/unreachable.json"}, // DevSkim: ignore DS162092 - test server address, not debug code
-		},
 		cacheDir: cacheDir,
 		cacheTTL: defaultCacheTTL,
 		client:   &http.Client{},
 	}
 
-	path, found := store.Resolve("/project/config.json")
-	require.True(t, found)
-	require.Equal(t, "http://127.0.0.1:1/unreachable.json", path) // DevSkim: ignore DS162092 - test server address, not debug code
+	_, err := store.LoadBytes("http://127.0.0.1:1/unreachable.json") // DevSkim: ignore DS162092 - test server address, not debug code
+	require.Error(t, err)
 }
 
-func TestFetchAndCacheThenHitCache(t *testing.T) {
+func TestLoadFetchesOnceThenHitsCache(t *testing.T) {
 	t.Parallel()
 	callCount := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -356,27 +349,26 @@ func TestFetchAndCacheThenHitCache(t *testing.T) {
 
 	cacheDir := t.TempDir()
 	store := &Store{
-		entries: []catalogEntry{
-			{FileMatch: []string{"config.json"}, URL: srv.URL + "/schema.json"},
-		},
 		cacheDir: cacheDir,
 		cacheTTL: defaultCacheTTL,
 		client:   srv.Client(),
 	}
 
-	// First call fetches
-	path1, found := store.Resolve("/project/config.json")
-	require.True(t, found)
+	schemaURL := srv.URL + "/schema.json"
+
+	// First call fetches and caches.
+	data1, err := store.LoadBytes(schemaURL)
+	require.NoError(t, err)
 	require.Equal(t, 1, callCount)
 
 	// Second call hits cache
-	path2, found := store.Resolve("/project/config.json")
-	require.True(t, found)
+	data2, err := store.LoadBytes(schemaURL)
+	require.NoError(t, err)
 	require.Equal(t, 1, callCount) // no additional fetch
-	require.Equal(t, path1, path2)
+	require.Equal(t, data1, data2)
 }
 
-func TestFetchAndCacheUnwritableDir(t *testing.T) {
+func TestLoadWithUnwritableCacheDir(t *testing.T) {
 	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -384,19 +376,19 @@ func TestFetchAndCacheUnwritableDir(t *testing.T) {
 	}))
 	defer srv.Close()
 
+	cacheDir := filepath.Join(t.TempDir(), "cache")
+	require.NoError(t, os.WriteFile(cacheDir, []byte("not a directory"), 0600))
+
 	store := &Store{
-		entries: []catalogEntry{
-			{FileMatch: []string{"config.json"}, URL: srv.URL + "/schema.json"},
-		},
-		cacheDir: "/nonexistent/readonly/path",
+		cacheDir: filepath.Join(cacheDir, "schemas"),
 		cacheTTL: defaultCacheTTL,
 		client:   srv.Client(),
 	}
 
-	// Cache write fails, falls back to remote URL
-	path, found := store.Resolve("/project/config.json")
-	require.True(t, found)
-	require.Equal(t, srv.URL+"/schema.json", path)
+	// Cache write failure does not prevent loading a remote schema.
+	schema, err := store.Load(srv.URL + "/schema.json")
+	require.NoError(t, err)
+	require.NotNil(t, schema)
 }
 
 func TestOpenKeepsExtensionlessFileMatch(t *testing.T) {
@@ -459,20 +451,14 @@ func TestDefaultCacheDirFallbackToHome(t *testing.T) {
 	require.Contains(t, dir, ".cache/cfv/schemas")
 }
 
-func TestFetchAndCacheNilClient(t *testing.T) {
+func TestLoadNilClient(t *testing.T) {
 	t.Parallel()
-	cacheDir := t.TempDir()
 	store := &Store{
-		entries: []catalogEntry{
-			{FileMatch: []string{"config.json"}, URL: "https://example.com/schema.json"},
-		},
-		cacheDir: cacheDir,
+		cacheDir: t.TempDir(),
 		cacheTTL: defaultCacheTTL,
 		// client intentionally nil — tests the defensive guard
 	}
 
-	// Should fall back to raw URL (nil client → fetchAndCache returns error → Resolve falls back)
-	path, found := store.Resolve("/project/config.json")
-	require.True(t, found)
-	require.Equal(t, "https://example.com/schema.json", path)
+	_, err := store.LoadBytes("https://example.com/schema.json")
+	require.ErrorContains(t, err, "no HTTP client configured")
 }
