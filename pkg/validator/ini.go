@@ -37,7 +37,8 @@ func (v IniValidator) ValidateSyntax(b []byte) (bool, error) {
 
 // blankINIContinuations empties lines indented deeper than the key line
 // above them. Python configparser (.flake8, .coveragerc, tox.ini) reads
-// such a line as part of that key's value, not as a key of its own.
+// such a line as part of that key's value, not as a key of its own. Blank
+// and comment lines do not end the value.
 func blankINIContinuations(b []byte) []byte {
 	lines := bytes.SplitAfter(b, []byte("\n"))
 	keyIndent := -1
@@ -48,7 +49,8 @@ func blankINIContinuations(b []byte) []byte {
 		switch {
 		case keyIndent >= 0 && indent > keyIndent && len(text) > 0:
 			lines[i] = content[len(text):]
-		case len(text) == 0 || text[0] == '#' || text[0] == ';' || text[0] == '[':
+		case len(text) == 0 || text[0] == '#' || text[0] == ';':
+		case text[0] == '[':
 			keyIndent = -1
 		default:
 			keyIndent = indent

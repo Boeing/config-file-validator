@@ -180,3 +180,14 @@ func Test_INI_MultilineValuesFollowKeyIndent(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "[flake8]\n  extend-ignore = E203,\n      W503\n  max-line-length = 100\n", string(got))
 }
+
+// Test_INI_MultilineValuesKeepBlankAndCommentLines asserts that blank and
+// comment lines between continuation lines stay part of the value.
+func Test_INI_MultilineValuesKeepBlankAndCommentLines(t *testing.T) {
+	t.Parallel()
+	src := "[section]\nvalue =\n    first\n\n    second\n# note\n    third\nother = 1\n"
+
+	got, err := inifmt.Formatter{}.Format([]byte(src), inifmt.DefaultOptions())
+	require.NoError(t, err)
+	require.Equal(t, src, string(got))
+}

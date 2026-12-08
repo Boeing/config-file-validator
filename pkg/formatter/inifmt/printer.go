@@ -86,8 +86,10 @@ func printFormatted(f *File, opts formatter.Options) []byte {
 			// Continuation lines keep their indentation relative to the key.
 			for _, c := range e.Continuation {
 				buf.WriteByte('\n')
-				buf.WriteString(keyIndent)
-				buf.Write(c.Raw)
+				if len(c.Raw) > 0 {
+					buf.WriteString(keyIndent)
+					buf.Write(c.Raw)
+				}
 			}
 
 			buf.WriteByte('\n')

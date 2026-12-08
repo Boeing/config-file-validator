@@ -141,6 +141,8 @@ var testData = []struct {
 	{"validIni", []byte(`{[Version]\nCatalog=hidden\n}`), true, IniValidator{}},
 	{"invalidIni", []byte(`\nCatalog hidden\n`), false, IniValidator{}},
 	{"validIniMultilineValue", []byte("[flake8]\nextend-ignore =\n    E203,\n    W503\n"), true, IniValidator{}},
+	{"validIniMultilineValueBlankLine", []byte("[section]\nvalue =\n    first\n\n    second\n"), true, IniValidator{}},
+	{"validIniMultilineValueComment", []byte("[section]\nvalue =\n    first\n# note\n    second\n"), true, IniValidator{}},
 	{"validProperties", []byte("key=value\nkey2=${key}"), true, PropValidator{}},
 	{"invalidProperties", []byte("key=${key}"), false, PropValidator{}},
 	{"validHcl", []byte(`key = "value"`), true, HclValidator{}},

@@ -67,6 +67,20 @@ func tokenize(src []byte) []Token {
 			}
 			continue
 		}
+		// A blank or comment line between continuation lines stays in the
+		// value, as in Python configparser.
+		if keyIndent >= 0 && (lineEnd || src[pos] == '#' || src[pos] == ';') && continuesValue(src, pos, keyIndent) {
+			start := pos
+			for pos < len(src) && src[pos] != '\n' && src[pos] != '\r' {
+				pos++
+			}
+			tokens = append(tokens, Token{Kind: TokContinuation, Raw: src[start:pos]})
+			pos = consumeNewline(src, pos, &tokens)
+			if string(tokens[len(tokens)-1].Raw) == "\r" {
+				keyIndent = -1
+			}
+			continue
+		}
 		if lineEnd || src[pos] == '#' || src[pos] == ';' || src[pos] == '[' {
 			keyIndent = -1
 		} else {
@@ -128,6 +142,36 @@ func tokenize(src []byte) []Token {
 	}
 
 	return tokens
+}
+
+// continuesValue reports whether the first line after the one at pos that
+// is not blank or a comment is indented deeper than keyIndent.
+func continuesValue(src []byte, pos, keyIndent int) bool {
+	for {
+		for pos < len(src) && src[pos] != '\n' {
+			pos++
+		}
+		if pos >= len(src) {
+			return false
+		}
+		pos++
+		start := pos
+		for pos < len(src) && (src[pos] == ' ' || src[pos] == '\t') {
+			pos++
+		}
+		if pos >= len(src) {
+			return false
+		}
+		if src[pos] == '\n' || src[pos] == '\r' {
+			continue
+		}
+		if pos-start > keyIndent {
+			return true
+		}
+		if src[pos] != '#' && src[pos] != ';' {
+			return false
+		}
+	}
 }
 
 // consumeNewline appends the line ending at pos, if any, and returns the
