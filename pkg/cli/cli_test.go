@@ -4,9 +4,12 @@ import (
 	"bytes"
 	"errors"
 	"io/fs"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -536,6 +539,60 @@ func Test_CLISchemaStoreValid(t *testing.T) {
 	exitStatus, err := cli.Run()
 	require.NoError(t, err)
 	require.Equal(t, 0, exitStatus)
+}
+
+func Test_CLISchemaStoreRelativeReferenceUsesCacheOffline(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+
+	var rootRequests, childRequests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/schemas/root.json":
+			rootRequests.Add(1)
+			_, _ = w.Write([]byte(`{"type":"object","properties":{"child":{"$ref":"child.json"}},"required":["child"]}`))
+		case "/schemas/child.json":
+			childRequests.Add(1)
+			_, _ = w.Write([]byte(`{"type":"object","properties":{"name":{"type":"string"}},"required":["name"]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	bundle := t.TempDir()
+	catalogDir := filepath.Join(bundle, "src", "api", "json")
+	require.NoError(t, os.MkdirAll(catalogDir, 0755))
+	catalog := `{"schemas":[{"name":"package.json","fileMatch":["package.json"],"url":"` + server.URL + `/schemas/root.json"}]}`
+	require.NoError(t, os.WriteFile(filepath.Join(catalogDir, "catalog.json"), []byte(catalog), 0600))
+
+	schemaStore, err := schemastore.Open(bundle)
+	require.NoError(t, err)
+
+	dir := t.TempDir()
+	configPath := testhelper.WriteFile(t, dir, "package.json", `{"child":{"name":"app"}}`)
+	run := func() (int, error) {
+		fsFinder := finder.FileSystemFinderInit(finder.WithPathRoots(configPath))
+		return Init(
+			WithFinder(fsFinder),
+			WithSchemaStore(schemaStore),
+			WithReporters(&captureReporter{}),
+		).Run()
+	}
+
+	exitStatus, err := run()
+	require.NoError(t, err)
+	require.Zero(t, exitStatus)
+	require.EqualValues(t, 1, rootRequests.Load())
+	require.EqualValues(t, 1, childRequests.Load())
+
+	server.Close()
+
+	exitStatus, err = run()
+	require.NoError(t, err)
+	require.Zero(t, exitStatus)
+	require.EqualValues(t, 1, rootRequests.Load())
+	require.EqualValues(t, 1, childRequests.Load())
 }
 
 func Test_CLISchemaStoreInvalid(t *testing.T) {
