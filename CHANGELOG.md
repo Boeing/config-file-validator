@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Refresh website dependencies and override vulnerable transitive packages to eliminate critical npm audit findings.
 - Streamline CI by running golangci-lint on Linux only and avoiding duplicate MegaLinter runs for pull request branches.
 - Check for the latest Go 1.26 patch in CI instead of selecting an older cached toolchain that does not satisfy go.mod.
+- Sanitize cache directory host names and support rooted POSIX-style paths in justfile import resolution for cross-platform compatibility (#722).
 
 ## [3.0.0] - 2026-09-30
 
