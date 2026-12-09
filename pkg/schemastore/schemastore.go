@@ -303,7 +303,7 @@ func (s *Store) cacheSchema(schemaURL string, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(cachePath), 0755); err != nil {
 		return fmt.Errorf("creating cache directory: %w", err)
 	}
-	if err := os.WriteFile(cachePath, data, 0600); err != nil {
+	if err := os.WriteFile(cachePath, data, 0666); err != nil {
 		return fmt.Errorf("writing cache file: %w", err)
 	}
 	return nil
