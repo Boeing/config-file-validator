@@ -1121,59 +1121,6 @@ func Test_instanceLocationToContext(t *testing.T) {
 	}
 }
 
-func Test_JSONSchemaValidate_vscodeScheme(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-	schemaPath := filepath.Join(dir, "schema.json")
-	schema := `{
-		"type": "object",
-		"properties": {
-			"name": {"type": "string"},
-			"settings": {"$ref": "vscode://schemas/settings/machine"}
-		}
-	}`
-	require.NoError(t, os.WriteFile(schemaPath, []byte(schema), 0o600))
-	schemaURL := tools.FileURL(schemaPath)
-
-	t.Run("valid document", func(t *testing.T) {
-		ok, err := JSONSchemaValidate(schemaURL, []byte(`{"name":"x","settings":{"editor.tabSize":2}}`))
-		require.NoError(t, err)
-		require.True(t, ok)
-	})
-
-	t.Run("other keywords still enforced", func(t *testing.T) {
-		ok, err := JSONSchemaValidate(schemaURL, []byte(`{"name":1,"settings":{}}`))
-		require.Error(t, err)
-		require.False(t, ok)
-	})
-}
-
-func Test_JSONSchemaValidateWithSkippedRefs(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-	schemaPath := filepath.Join(dir, "schema.json")
-	schema := `{
-		"type": "object",
-		"properties": {
-			"a": {"$ref": "vscode://schemas/settings/machine"},
-			"b": {"$ref": "vscode://schemas/settings/user"}
-		}
-	}`
-	require.NoError(t, os.WriteFile(schemaPath, []byte(schema), 0o600))
-
-	ok, skipped, err := JSONSchemaValidateWithSkippedRefs(tools.FileURL(schemaPath), []byte(`{"a":1,"b":2}`))
-	require.NoError(t, err)
-	require.True(t, ok)
-	require.Equal(t, []string{"vscode://schemas/settings/machine", "vscode://schemas/settings/user"}, skipped)
-
-	plainPath := filepath.Join(dir, "plain.json")
-	require.NoError(t, os.WriteFile(plainPath, []byte(`{"type": "object"}`), 0o600))
-	ok, skipped, err = JSONSchemaValidateWithSkippedRefs(tools.FileURL(plainPath), []byte(`{}`))
-	require.NoError(t, err)
-	require.True(t, ok)
-	require.Empty(t, skipped)
-}
-
 func Test_schemaHTTPLoader(t *testing.T) {
 	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1211,5 +1158,37 @@ func Test_schemaHTTPLoader(t *testing.T) {
 	t.Run("network error", func(t *testing.T) {
 		_, err := loader.Load("http://127.0.0.1:1/unreachable") //nolint:noctx // test
 		require.Error(t, err)
+	})
+}
+
+func Test_JSONSchemaValidateUnsupportedScheme(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name   string
+		ref    string
+		scheme string
+	}{
+		{"vscode", "vscode://schemas/settings/machine", "vscode"},
+		{"ftp", "ftp://example.com/schema.json", "ftp"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			schemaPath := filepath.Join(t.TempDir(), "schema.json")
+			schema := `{"type":"object","properties":{"a":{"$ref":"` + tc.ref + `"}}}`
+			require.NoError(t, os.WriteFile(schemaPath, []byte(schema), 0o600))
+
+			valid, err := JSONSchemaValidate(tools.FileURL(schemaPath), []byte(`{"a":1}`))
+			require.False(t, valid)
+			require.EqualError(t, err, "schema validation failed: schema references unsupported URL scheme \""+
+				tc.scheme+"\" at \""+tc.ref+"\". Use an alternative schema with --schema-map or exclude this file.")
+		})
+	}
+
+	t.Run("schema URL itself", func(t *testing.T) {
+		t.Parallel()
+		valid, err := JSONSchemaValidate("vscode://schemas/settings/machine", []byte(`{}`))
+		require.False(t, valid)
+		require.ErrorContains(t, err, `unsupported URL scheme "vscode" at "vscode://schemas/settings/machine"`)
 	})
 }

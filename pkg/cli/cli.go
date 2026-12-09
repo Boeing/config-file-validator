@@ -351,16 +351,16 @@ func (c *CLI) validateSchema(v validator.Validator, content []byte, filePath str
 		return true, nil, nil
 	}
 
-	_, hasSV := v.(validator.SchemaValidator)
+	sv, hasSV := v.(validator.SchemaValidator)
 	if hasSV {
-		valid, skippedRefs, err := validateDeclaredSchema(v, content, filePath)
+		valid, err := sv.ValidateSchema(content, filePath)
 		if !errors.Is(err, validator.ErrNoSchema) {
-			return valid, vscodeSkippedWarnings(skippedRefs), err
+			return valid, nil, err
 		}
 	}
 
 	if schemaPath, ok := c.lookupSchemaMap(filePath); ok {
-		valid, skipped, skippedRefs, err := validateWithExternal(v, content, schemaPath)
+		valid, skipped, err := validateWithExternal(v, content, schemaPath)
 		if skipped {
 			if c.requireSchema {
 				return false, nil, &validator.SchemaErrors{
@@ -369,13 +369,13 @@ func (c *CLI) validateSchema(v validator.Validator, content []byte, filePath str
 			}
 			return valid, []string{schemaMapUnsupportedWarning(schemaPath)}, nil
 		}
-		return valid, vscodeSkippedWarnings(skippedRefs), err
+		return valid, nil, err
 	}
 
 	if c.schemaStore != nil {
 		if schemaPath, ok := c.schemaStore.Resolve(filePath); ok {
-			valid, _, skippedRefs, err := validateWithExternal(v, content, schemaPath)
-			return valid, vscodeSkippedWarnings(skippedRefs), err
+			valid, _, err := validateWithExternal(v, content, schemaPath)
+			return valid, nil, err
 		}
 	}
 
@@ -416,60 +416,33 @@ func (c *CLI) lookupSchemaMap(filePath string) (string, bool) {
 	return "", false
 }
 
-func validateWithExternal(v validator.Validator, content []byte, schemaPath string) (valid bool, skipped bool, skippedRefs []string, err error) {
+func validateWithExternal(v validator.Validator, content []byte, schemaPath string) (valid bool, skipped bool, err error) {
 	if _, ok := v.(validator.XMLSchemaValidator); ok {
 		absSchema, err := filepath.Abs(schemaPath)
 		if err != nil {
-			return false, false, nil, fmt.Errorf("resolving schema path: %w", err)
+			return false, false, fmt.Errorf("resolving schema path: %w", err)
 		}
 		valid, err := validator.ValidateXSD(content, absSchema)
-		return valid, false, nil, err
+		return valid, false, err
 	}
 
 	jm, ok := v.(validator.JSONMarshaler)
 	if !ok {
-		return true, true, nil, nil
+		return true, true, nil
 	}
 
 	schemaURL, err := toSchemaURL(schemaPath)
 	if err != nil {
-		return false, false, nil, err
+		return false, false, err
 	}
 
 	docJSON, err := jm.MarshalToJSON(content)
 	if err != nil {
-		return false, false, nil, err
+		return false, false, err
 	}
 
-	valid, skippedRefs, err = validator.JSONSchemaValidateWithSkippedRefs(schemaURL, docJSON)
-	return valid, false, skippedRefs, err
-}
-
-// skippedRefSchemaValidator is implemented by validators that can report the
-// vscode:// schema references skipped while validating a declared schema.
-type skippedRefSchemaValidator interface {
-	ValidateSchemaWithSkippedRefs(b []byte, filePath string) (bool, []string, error)
-}
-
-func validateDeclaredSchema(v validator.Validator, content []byte, filePath string) (bool, []string, error) {
-	if sw, ok := v.(skippedRefSchemaValidator); ok {
-		return sw.ValidateSchemaWithSkippedRefs(content, filePath)
-	}
-	valid, err := v.(validator.SchemaValidator).ValidateSchema(content, filePath)
-	return valid, nil, err
-}
-
-// vscodeSkippedWarnings returns a note when schema references that are only
-// available inside Visual Studio Code were skipped, so a passing file is not
-// reported as fully schema validated.
-func vscodeSkippedWarnings(refs []string) []string {
-	if len(refs) == 0 {
-		return nil
-	}
-	return []string{fmt.Sprintf(
-		"partially schema validated: skipped %d vscode:// schema reference(s) that are only available inside VS Code: %s",
-		len(refs), strings.Join(refs, ", "),
-	)}
+	valid, err = validator.JSONSchemaValidate(schemaURL, docJSON)
+	return valid, false, err
 }
 
 func schemaMapUnsupportedWarning(schemaPath string) string {
