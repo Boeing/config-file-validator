@@ -46,14 +46,19 @@ func validateJSONSchema(schemaURL string, docJSON []byte, posMap map[string]Sour
 	c := jsonschema.NewCompiler()
 	c.DefaultDraft(jsonschema.Draft7)
 	c.AssertFormat()
-	c.UseLoader(jsonschema.SchemeURLLoader{
+	loader := &schemeLoader{loaders: map[string]jsonschema.URLLoader{
 		"file":  jsonschema.FileLoader{},
 		"http":  &schemaHTTPLoader{client: &http.Client{Timeout: schemaHTTPTimeout}},
 		"https": &schemaHTTPLoader{client: &http.Client{Timeout: schemaHTTPTimeout}},
-	})
+	}}
+	c.UseLoader(loader)
 
 	sch, err := c.Compile(schemaURL)
 	if err != nil {
+		// The compiler wraps loader errors as text, so the loader keeps the first one.
+		if loader.unsupported != nil {
+			return false, loader.unsupported
+		}
 		return false, fmt.Errorf("schema validation error: %w", err)
 	}
 
@@ -119,6 +124,46 @@ func (l *schemaHTTPLoader) Load(schemaURL string) (any, error) {
 		return nil, err
 	}
 	return jsonschema.UnmarshalJSON(bytes.NewReader(body))
+}
+
+// unsupportedSchemeError reports a schema reference whose URL scheme has no
+// loader, such as vscode://schemas/settings/machine, which only exists inside
+// Visual Studio Code.
+type unsupportedSchemeError struct {
+	scheme string
+	url    string
+}
+
+func (e *unsupportedSchemeError) Error() string {
+	return fmt.Sprintf(
+		"schema validation failed: schema references unsupported URL scheme %q at %q. "+
+			"Use an alternative schema with --schema-map or exclude this file.",
+		e.scheme, e.url,
+	)
+}
+
+// schemeLoader dispatches to a loader by URL scheme like
+// jsonschema.SchemeURLLoader, but remembers a scheme without a loader so that
+// the error can name the scheme and the URL.
+type schemeLoader struct {
+	loaders     map[string]jsonschema.URLLoader
+	unsupported *unsupportedSchemeError
+}
+
+func (l *schemeLoader) Load(schemaURL string) (any, error) {
+	u, err := url.Parse(schemaURL)
+	if err != nil {
+		return nil, err
+	}
+	loader, ok := l.loaders[u.Scheme]
+	if !ok {
+		err := &unsupportedSchemeError{scheme: u.Scheme, url: schemaURL}
+		if l.unsupported == nil {
+			l.unsupported = err
+		}
+		return nil, err
+	}
+	return loader.Load(schemaURL)
 }
 
 func resolveSchemaURL(schemaURL, filePath string) string {
