@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Correct the command-line test paths in the contributor guide.
 - Report a schema reference with an unsupported URL scheme, such as `vscode://schemas/settings/machine`, as a validation failure that names the scheme and the URL and points to `--schema-map`, instead of `no URLLoader registered`.
 - Decode Properties Unicode escape sequences using their 16-bit encoding range.
 - Accept indented multi-line INI values (`.flake8`, `.coveragerc`, `pytest.ini`, `tox.ini`) and keep them intact when formatting, instead of reporting a syntax error or splitting continuation lines into new keys.
