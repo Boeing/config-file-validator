@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -113,13 +114,17 @@ func parseFileRecursive(absPath string, inProgress map[string]bool, depth int) (
 }
 
 func resolveImportPath(dir, path string) string {
+	return resolveImportPathForOS(dir, path, runtime.GOOS)
+}
+
+func resolveImportPathForOS(dir, path, goos string) string {
 	if strings.HasPrefix(path, "~/") {
 		home, err := os.UserHomeDir()
 		if err == nil {
 			return filepath.Join(home, path[2:])
 		}
 	}
-	if filepath.IsAbs(path) {
+	if filepath.IsAbs(path) || strings.HasPrefix(path, "/") || (goos == "windows" && strings.HasPrefix(path, "\\")) {
 		return path
 	}
 	return filepath.Join(dir, path)
