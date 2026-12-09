@@ -269,7 +269,7 @@ func TestResolveImportBackslashLeadingPath(t *testing.T) {
 			t.Fatalf("ParseFile failed: %v", err)
 		}
 		if len(jf.Imports) != 1 || jf.Imports[0].Justfile == nil {
-			t.Fatalf("expected backslash-leading relative import to resolve beside justfile")
+			t.Fatal("expected backslash-leading relative import to resolve beside justfile")
 		}
 	}
 }
