@@ -5,11 +5,12 @@ name: MegaLinter
 
 on: # yamllint disable-line rule:truthy - false positive
   push:
+    branches:
+      - main
 
   pull_request:
     branches:
       - main
-      - master
 
 concurrency:
   group: ${{ github.ref }}-${{ github.workflow }}

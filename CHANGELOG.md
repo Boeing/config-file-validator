@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fix MegaLinter OSV and Trivy failures by upgrading Go and vulnerable dependencies, enabling compatible Go toolchain selection, and removing obsolete OSV ignores.
 - Upgrade `golang.org/x/net` to v0.64.0 to address CVE-2026-97044 and CVE-2026-97047.
 - Refresh website dependencies and override vulnerable transitive packages to eliminate critical npm audit findings.
-- Run golangci-lint on Linux only, removing redundant macOS and Windows jobs.
+- Streamline CI by running golangci-lint on Linux only and avoiding duplicate MegaLinter runs for pull request branches.
 - Check for the latest Go 1.26 patch in CI instead of selecting an older cached toolchain that does not satisfy go.mod.
 
 ## [3.0.0] - 2026-09-30
