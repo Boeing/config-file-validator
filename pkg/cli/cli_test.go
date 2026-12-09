@@ -595,6 +595,46 @@ func Test_CLISchemaStoreRelativeReferenceUsesCacheOffline(t *testing.T) {
 	require.EqualValues(t, 1, childRequests.Load())
 }
 
+func Test_CLISchemaStoreOnlineWithUnwritableCache(t *testing.T) {
+	cacheHome := t.TempDir()
+	t.Setenv("XDG_CACHE_HOME", cacheHome)
+	cacheDir := filepath.Join(cacheHome, "cfv", "schemas")
+	require.NoError(t, os.MkdirAll(filepath.Dir(cacheDir), 0755))
+	require.NoError(t, os.WriteFile(cacheDir, []byte("not a directory"), 0600))
+	writeErr := os.WriteFile(filepath.Join(cacheDir, "probe", "schema.json"), []byte(`{}`), 0666)
+	require.Error(t, writeErr, "cache schema file write should fail")
+
+	var schemaRequests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/schema.json" {
+			http.NotFound(w, r)
+			return
+		}
+		schemaRequests.Add(1)
+		_, _ = w.Write([]byte(`{"type":"object","required":["name"],"properties":{"name":{"type":"string"}}}`))
+	}))
+	defer server.Close()
+
+	bundle := t.TempDir()
+	catalogDir := filepath.Join(bundle, "src", "api", "json")
+	require.NoError(t, os.MkdirAll(catalogDir, 0755))
+	catalog := `{"schemas":[{"name":"package.json","fileMatch":["package.json"],"url":"` + server.URL + `/schema.json"}]}`
+	require.NoError(t, os.WriteFile(filepath.Join(catalogDir, "catalog.json"), []byte(catalog), 0600))
+	schemaStore, err := schemastore.Open(bundle)
+	require.NoError(t, err)
+
+	configPath := testhelper.WriteFile(t, t.TempDir(), "package.json", `{"name":"app"}`)
+	fsFinder := finder.FileSystemFinderInit(finder.WithPathRoots(configPath))
+	exitStatus, err := Init(
+		WithFinder(fsFinder),
+		WithSchemaStore(schemaStore),
+		WithReporters(&captureReporter{}),
+	).Run()
+	require.NoError(t, err)
+	require.Zero(t, exitStatus)
+	require.EqualValues(t, 1, schemaRequests.Load())
+}
+
 func Test_CLISchemaStoreInvalid(t *testing.T) {
 	dir := t.TempDir()
 	bundle := setupMiniSchemaStore(t)
