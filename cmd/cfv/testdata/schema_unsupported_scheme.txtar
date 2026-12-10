@@ -1,0 +1,40 @@
+# A schema that references a URL scheme cfv cannot load is a validation failure
+# that names the scheme and the URL and points to the workarounds.
+! exec cfv check --schema-map=settings.json:vscode_schema.json settings.json
+stdout '×'
+stdout 'schema references unsupported URL scheme "vscode" at "vscode://schemas/settings/machine"'
+stdout '--schema-map'
+! stdout 'no URLLoader registered'
+
+# The same message for another scheme
+! exec cfv check --schema-map=settings.json:ftp_schema.json settings.json
+stdout 'schema references unsupported URL scheme "ftp" at "ftp://example.com/schema.json"'
+
+# A YAML file with a schema modeline gets the same message
+! exec cfv check config.yaml
+stdout 'schema references unsupported URL scheme "vscode" at "vscode://schemas/settings/machine"'
+
+# Excluding the file is a workaround
+exec cfv check --exclude-file-types=json --exclude-file-types=yaml settings.json
+
+-- settings.json --
+{
+  "files.exclude": {}
+}
+-- vscode_schema.json --
+{
+  "type": "object",
+  "properties": {
+    "files.exclude": { "$ref": "vscode://schemas/settings/machine" }
+  }
+}
+-- ftp_schema.json --
+{
+  "type": "object",
+  "properties": {
+    "files.exclude": { "$ref": "ftp://example.com/schema.json" }
+  }
+}
+-- config.yaml --
+# yaml-language-server: $schema=vscode_schema.json
+files.exclude: {}

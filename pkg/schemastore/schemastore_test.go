@@ -376,11 +376,15 @@ func TestLoadWithUnwritableCacheDir(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	cacheDir := filepath.Join(t.TempDir(), "cache")
-	require.NoError(t, os.WriteFile(cacheDir, []byte("not a directory"), 0600))
+	// Use a regular file as cacheDir so directory creation fails reliably across all OSes.
+	cacheFile := filepath.Join(t.TempDir(), "not-a-dir")
+	require.NoError(t, os.WriteFile(cacheFile, []byte("x"), 0600))
 
 	store := &Store{
-		cacheDir: filepath.Join(cacheDir, "schemas"),
+		entries: []catalogEntry{
+			{FileMatch: []string{"config.json"}, URL: srv.URL + "/schema.json"},
+		},
+		cacheDir: cacheFile,
 		cacheTTL: defaultCacheTTL,
 		client:   srv.Client(),
 	}
@@ -441,14 +445,14 @@ func TestDefaultCacheDirXDG(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", "/custom/cache")
 	dir, err := defaultCacheDir()
 	require.NoError(t, err)
-	require.Equal(t, "/custom/cache/cfv/schemas", dir)
+	require.Equal(t, filepath.Join("/custom/cache", "cfv", "schemas"), dir)
 }
 
 func TestDefaultCacheDirFallbackToHome(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", "")
 	dir, err := defaultCacheDir()
 	require.NoError(t, err)
-	require.Contains(t, dir, ".cache/cfv/schemas")
+	require.Contains(t, dir, filepath.Join(".cache", "cfv", "schemas"))
 }
 
 func TestLoadNilClient(t *testing.T) {
