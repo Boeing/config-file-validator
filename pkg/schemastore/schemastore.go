@@ -164,7 +164,7 @@ func (s *Store) load(schemaURL string) ([]byte, any, error) {
 	if err != nil {
 		return nil, nil, fmt.Errorf("parsing schema %q: %w", schemaURL, err)
 	}
-	s.cacheSchema(schemaURL, data) //nolint:errcheck // cache writes are best-effort
+	s.cacheSchema(schemaURL, data) //nolint:errcheck,revive // cache writes are best-effort
 	return data, schema, nil
 }
 
@@ -303,7 +303,7 @@ func (s *Store) cacheSchema(schemaURL string, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(cachePath), 0755); err != nil {
 		return fmt.Errorf("creating cache directory: %w", err)
 	}
-	if err := os.WriteFile(cachePath, data, 0666); err != nil {
+	if err := os.WriteFile(cachePath, data, 0600); err != nil {
 		return fmt.Errorf("writing cache file: %w", err)
 	}
 	return nil

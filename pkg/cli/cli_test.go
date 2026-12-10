@@ -601,7 +601,7 @@ func Test_CLISchemaStoreOnlineWithUnwritableCache(t *testing.T) {
 	cacheDir := filepath.Join(cacheHome, "cfv", "schemas")
 	require.NoError(t, os.MkdirAll(filepath.Dir(cacheDir), 0755))
 	require.NoError(t, os.WriteFile(cacheDir, []byte("not a directory"), 0600))
-	writeErr := os.WriteFile(filepath.Join(cacheDir, "probe", "schema.json"), []byte(`{}`), 0666)
+	writeErr := os.WriteFile(filepath.Join(cacheDir, "probe", "schema.json"), []byte(`{}`), 0600)
 	require.Error(t, writeErr, "cache schema file write should fail")
 
 	var schemaRequests atomic.Int32
