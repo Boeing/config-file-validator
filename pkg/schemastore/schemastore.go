@@ -1,8 +1,11 @@
 package schemastore
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	_ "embed"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,6 +18,7 @@ import (
 	"time"
 
 	"github.com/bmatcuk/doublestar/v4"
+	jsonschema "github.com/santhosh-tekuri/jsonschema/v6"
 )
 
 const defaultCacheTTL = 24 * time.Hour
@@ -42,7 +46,7 @@ type catalog struct {
 
 // Store holds a parsed SchemaStore catalog and resolves file paths to schema locations.
 // When backed by a local clone, schemas resolve to local files first.
-// Otherwise, schemas are fetched remotely and cached locally.
+// Otherwise, schemas are loaded from the cache or fetched remotely and cached locally.
 type Store struct {
 	entries   []catalogEntry
 	basePath  string
@@ -51,6 +55,8 @@ type Store struct {
 	cacheTTL  time.Duration
 	client    *http.Client
 }
+
+var _ jsonschema.URLLoader = (*Store)(nil)
 
 // Open reads the SchemaStore catalog from bundlePath and returns a Store.
 // The bundlePath should be the root of a SchemaStore clone or download
@@ -102,9 +108,9 @@ func newStore(data []byte, bundlePath string) (*Store, error) {
 	return s, nil
 }
 
-// Lookup matches a file path against the catalog and returns a schema location.
-// Resolution order: local clone → cache → remote URL.
-// Remote schemas are cached locally for subsequent runs.
+// Resolve matches a file path against the catalog and returns a schema location.
+// Resolution order: local clone → remote URL.
+// Remote schemas are fetched and cached by Load, retaining their source URL.
 func (s *Store) Resolve(filePath string) (string, bool) {
 	name := filepath.Base(filePath)
 	for _, entry := range s.entries {
@@ -124,19 +130,60 @@ func (s *Store) Resolve(filePath string) (string, bool) {
 			if entry.URL == "" {
 				continue
 			}
-			// Try cache
-			if cached, ok := s.lookupCache(entry.URL); ok {
-				return cached, true
-			}
-			// Fetch and cache
-			if cached, err := s.fetchAndCache(entry.URL); err == nil {
-				return cached, true
-			}
-			// Fall back to remote URL (no cache available)
 			return entry.URL, true
 		}
 	}
 	return "", false
+}
+
+// Load loads a remote schema through the cache and parses it for the JSON Schema compiler.
+func (s *Store) Load(schemaURL string) (any, error) {
+	_, schema, err := s.loadSchema(schemaURL)
+	return schema, err
+}
+
+// LoadBytes loads a schema from a local path or remote URL and returns its JSON bytes.
+func (s *Store) LoadBytes(schemaLocation string) ([]byte, error) {
+	if !strings.HasPrefix(schemaLocation, "http://") && !strings.HasPrefix(schemaLocation, "https://") {
+		return os.ReadFile(schemaLocation)
+	}
+	data, _, err := s.loadSchema(schemaLocation)
+	return data, err
+}
+
+func (s *Store) loadSchema(schemaURL string) ([]byte, any, error) {
+	if data, schema, ok := s.loadFromCache(schemaURL); ok {
+		return data, schema, nil
+	}
+
+	data, err := s.fetch(schemaURL)
+	if err != nil {
+		return nil, nil, err
+	}
+	schema, err := jsonschema.UnmarshalJSON(bytes.NewReader(data))
+	if err != nil {
+		return nil, nil, fmt.Errorf("parsing schema %q: %w", schemaURL, err)
+	}
+	s.cacheSchema(schemaURL, data) //nolint:errcheck,revive // cache writes are best-effort
+	return data, schema, nil
+}
+
+func (s *Store) loadFromCache(schemaURL string) ([]byte, any, bool) {
+	cachedPath, ok := s.lookupCache(schemaURL)
+	if !ok {
+		return nil, nil, false
+	}
+
+	data, err := os.ReadFile(cachedPath)
+	if err != nil {
+		return nil, nil, false
+	}
+
+	schema, err := jsonschema.UnmarshalJSON(bytes.NewReader(data))
+	if err != nil {
+		return nil, nil, false
+	}
+	return data, schema, true
 }
 
 func (s *Store) resolveLocal(schemaURL string) string {
@@ -186,8 +233,21 @@ func (s *Store) cachePathForURL(schemaURL string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	host := strings.ReplaceAll(parsed.Host, ":", "_")
-	return filepath.Join(s.cacheDir, host, parsed.Path), nil
+	if (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+		return "", fmt.Errorf("unsupported schema URL %q", schemaURL)
+	}
+
+	host := parsed.Host
+	if !filepath.IsLocal(host) {
+		// Hash host strings that cannot be part of a filepath, such as host:port on Windows.
+		hash := sha256.Sum256([]byte(host))
+		host = hex.EncodeToString(hash[:])
+	}
+	relativePath := strings.TrimLeft(parsed.Path, "/")
+	if !filepath.IsLocal(filepath.FromSlash(relativePath)) {
+		return "", fmt.Errorf("schema URL path escapes cache directory: %q", schemaURL)
+	}
+	return filepath.Join(s.cacheDir, host, filepath.FromSlash(relativePath)), nil
 }
 
 func (s *Store) lookupCache(schemaURL string) (string, bool) {
@@ -205,14 +265,9 @@ func (s *Store) lookupCache(schemaURL string) (string, bool) {
 	return cachePath, true
 }
 
-func (s *Store) fetchAndCache(schemaURL string) (string, error) {
+func (s *Store) fetch(schemaURL string) ([]byte, error) {
 	if s.client == nil {
-		return "", errors.New("no HTTP client configured")
-	}
-
-	cachePath, err := s.cachePathForURL(schemaURL)
-	if err != nil {
-		return "", err
+		return nil, errors.New("no HTTP client configured")
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), fetchTimeout)
@@ -220,34 +275,38 @@ func (s *Store) fetchAndCache(schemaURL string) (string, error) {
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, schemaURL, nil)
 	if err != nil {
-		return "", fmt.Errorf("fetching schema: %w", err)
+		return nil, fmt.Errorf("fetching schema: %w", err)
 	}
 
 	resp, err := s.client.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("fetching schema: %w", err)
+		return nil, fmt.Errorf("fetching schema: %w", err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("fetching schema: HTTP %d", resp.StatusCode)
+		return nil, fmt.Errorf("fetching schema: HTTP %d", resp.StatusCode)
 	}
 
-	if err := os.MkdirAll(filepath.Dir(cachePath), 0755); err != nil {
-		return "", fmt.Errorf("creating cache directory: %w", err)
-	}
-
-	f, err := os.Create(cachePath)
+	data, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return "", fmt.Errorf("creating cache file: %w", err)
+		return nil, fmt.Errorf("reading schema response: %w", err)
 	}
-	defer f.Close()
+	return data, nil
+}
 
-	if _, err := io.Copy(f, resp.Body); err != nil {
-		return "", fmt.Errorf("writing cache file: %w", err)
+func (s *Store) cacheSchema(schemaURL string, data []byte) error {
+	cachePath, err := s.cachePathForURL(schemaURL)
+	if err != nil {
+		return err
 	}
-
-	return cachePath, nil
+	if err := os.MkdirAll(filepath.Dir(cachePath), 0755); err != nil {
+		return fmt.Errorf("creating cache directory: %w", err)
+	}
+	if err := os.WriteFile(cachePath, data, 0600); err != nil {
+		return fmt.Errorf("writing cache file: %w", err)
+	}
+	return nil
 }
 
 func hasSupported(fileMatch []string) bool {

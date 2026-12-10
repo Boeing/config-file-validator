@@ -22,22 +22,32 @@ type SourcePosition struct {
 	Column int
 }
 
+// JSONSchemaURLLoader loads a JSON schema resource from an absolute URL.
+type JSONSchemaURLLoader interface {
+	Load(schemaURL string) (any, error)
+}
+
 // JSONSchemaValidate validates docJSON against the schema at schemaURL.
 func JSONSchemaValidate(schemaURL string, docJSON []byte) (bool, error) {
-	return validateJSONSchema(schemaURL, docJSON, nil)
+	return validateJSONSchema(schemaURL, docJSON, nil, nil)
+}
+
+// JSONSchemaValidateWithLoader validates docJSON using loader for HTTP and HTTPS schemas.
+func JSONSchemaValidateWithLoader(schemaURL string, docJSON []byte, loader JSONSchemaURLLoader) (bool, error) {
+	return validateJSONSchema(schemaURL, docJSON, nil, loader)
 }
 
 // JSONSchemaValidateWithPositions validates docJSON against schemaURL and
 // annotates errors with source positions from posMap. The map keys are
 // context strings like "(root).name".
 func JSONSchemaValidateWithPositions(schemaURL string, docJSON []byte, posMap map[string]SourcePosition) (bool, error) {
-	return validateJSONSchema(schemaURL, docJSON, posMap)
+	return validateJSONSchema(schemaURL, docJSON, posMap, nil)
 }
 
 // schemaHTTPTimeout is the timeout for fetching remote schemas over HTTP.
 const schemaHTTPTimeout = 10 * time.Second
 
-func validateJSONSchema(schemaURL string, docJSON []byte, posMap map[string]SourcePosition) (bool, error) {
+func validateJSONSchema(schemaURL string, docJSON []byte, posMap map[string]SourcePosition, loader JSONSchemaURLLoader) (bool, error) {
 	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(docJSON))
 	if err != nil {
 		return false, fmt.Errorf("schema validation error: %w", err)
@@ -46,18 +56,22 @@ func validateJSONSchema(schemaURL string, docJSON []byte, posMap map[string]Sour
 	c := jsonschema.NewCompiler()
 	c.DefaultDraft(jsonschema.Draft7)
 	c.AssertFormat()
-	loader := &schemeLoader{loaders: map[string]jsonschema.URLLoader{
+	httpLoader := loader
+	if httpLoader == nil {
+		httpLoader = &schemaHTTPLoader{client: &http.Client{Timeout: schemaHTTPTimeout}}
+	}
+	dispatchLoader := &schemeLoader{loaders: map[string]jsonschema.URLLoader{
 		"file":  jsonschema.FileLoader{},
-		"http":  &schemaHTTPLoader{client: &http.Client{Timeout: schemaHTTPTimeout}},
-		"https": &schemaHTTPLoader{client: &http.Client{Timeout: schemaHTTPTimeout}},
+		"http":  httpLoader,
+		"https": httpLoader,
 	}}
-	c.UseLoader(loader)
+	c.UseLoader(dispatchLoader)
 
 	sch, err := c.Compile(schemaURL)
 	if err != nil {
 		// The compiler wraps loader errors as text, so the loader keeps the first one.
-		if loader.unsupported != nil {
-			return false, loader.unsupported
+		if dispatchLoader.unsupported != nil {
+			return false, dispatchLoader.unsupported
 		}
 		return false, fmt.Errorf("schema validation error: %w", err)
 	}
