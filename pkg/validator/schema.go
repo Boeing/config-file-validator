@@ -24,7 +24,7 @@ type SourcePosition struct {
 
 // JSONSchemaURLLoader loads a JSON schema resource from an absolute URL.
 type JSONSchemaURLLoader interface {
-	Load(url string) (any, error)
+	Load(schemaURL string) (any, error)
 }
 
 // JSONSchemaValidate validates docJSON against the schema at schemaURL.
