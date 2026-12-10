@@ -138,7 +138,7 @@ func (s *Store) Resolve(filePath string) (string, bool) {
 
 // Load loads a remote schema through the cache and parses it for the JSON Schema compiler.
 func (s *Store) Load(schemaURL string) (any, error) {
-	_, schema, err := s.load(schemaURL)
+	_, schema, err := s.loadSchema(schemaURL)
 	return schema, err
 }
 
@@ -147,11 +147,11 @@ func (s *Store) LoadBytes(schemaLocation string) ([]byte, error) {
 	if !strings.HasPrefix(schemaLocation, "http://") && !strings.HasPrefix(schemaLocation, "https://") {
 		return os.ReadFile(schemaLocation)
 	}
-	data, _, err := s.load(schemaLocation)
+	data, _, err := s.loadSchema(schemaLocation)
 	return data, err
 }
 
-func (s *Store) load(schemaURL string) ([]byte, any, error) {
+func (s *Store) loadSchema(schemaURL string) ([]byte, any, error) {
 	if data, schema, ok := s.loadFromCache(schemaURL); ok {
 		return data, schema, nil
 	}
