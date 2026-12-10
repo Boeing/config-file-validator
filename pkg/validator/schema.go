@@ -46,6 +46,8 @@ func validateJSONSchema(schemaURL string, docJSON []byte, posMap map[string]Sour
 	c := jsonschema.NewCompiler()
 	c.DefaultDraft(jsonschema.Draft7)
 	c.AssertFormat()
+	engine := &regexpEngine{}
+	c.UseRegexpEngine(engine.compile)
 	loader := &schemeLoader{loaders: map[string]jsonschema.URLLoader{
 		"file":  jsonschema.FileLoader{},
 		"http":  &schemaHTTPLoader{client: &http.Client{Timeout: schemaHTTPTimeout}},
@@ -63,6 +65,9 @@ func validateJSONSchema(schemaURL string, docJSON []byte, posMap map[string]Sour
 	}
 
 	err = sch.Validate(doc)
+	if terr := engine.timeoutErr(); terr != nil {
+		return false, terr
+	}
 	if err == nil {
 		return true, nil
 	}
