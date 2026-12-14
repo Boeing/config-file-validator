@@ -1,6 +1,6 @@
 module github.com/Boeing/config-file-validator/v3
 
-go 1.26.11
+go 1.26.12
 
 require (
 	github.com/bmatcuk/doublestar/v4 v4.10.7
