@@ -247,6 +247,15 @@ func (s *Store) cachePathForURL(schemaURL string) (string, error) {
 	if !filepath.IsLocal(filepath.FromSlash(relativePath)) {
 		return "", fmt.Errorf("schema URL path escapes cache directory: %q", schemaURL)
 	}
+	if parsed.RawQuery != "" {
+		// Different query strings can return different schema content, so keep
+		// them in separate cache entries rather than colliding on the path alone.
+		sum := sha256.Sum256([]byte(parsed.RawQuery))
+		if relativePath == "" {
+			relativePath = "__root__"
+		}
+		relativePath += "." + hex.EncodeToString(sum[:8])
+	}
 	return filepath.Join(s.cacheDir, host, filepath.FromSlash(relativePath)), nil
 }
 

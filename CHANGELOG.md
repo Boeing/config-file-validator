@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Include URL query strings in SchemaStore cache keys so schemas fetched from different query parameters no longer collide in the local cache.
 - Fix relative references in remote SchemaStore schemas by resolving them against the original URL, reusing cached schema content.
 - Correct the command-line test paths in the contributor guide.
 - Report a schema reference with an unsupported URL scheme, such as `vscode://schemas/settings/machine`, as a validation failure that names the scheme and the URL and points to `--schema-map`, instead of `no URLLoader registered`.

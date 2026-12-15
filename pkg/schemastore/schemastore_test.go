@@ -288,6 +288,57 @@ func TestLoadFetchesAndCaches(t *testing.T) {
 	require.JSONEq(t, string(data), string(cachedData))
 }
 
+func TestCachePathForURLKeepsQueryStringsSeparate(t *testing.T) {
+	t.Parallel()
+	store := &Store{cacheDir: t.TempDir()}
+
+	plain, err := store.cachePathForURL("https://example.com/schema.json")
+	require.NoError(t, err)
+	first, err := store.cachePathForURL("https://example.com/schema.json?t=1")
+	require.NoError(t, err)
+	second, err := store.cachePathForURL("https://example.com/schema.json?t=2")
+	require.NoError(t, err)
+
+	require.NotEqual(t, plain, first)
+	require.NotEqual(t, plain, second)
+	require.NotEqual(t, first, second)
+	require.Equal(t, filepath.Join(store.cacheDir, "example.com"), filepath.Dir(first))
+}
+
+func TestLoadUsesDistinctCacheEntriesForDifferentQueryStrings(t *testing.T) {
+	t.Parallel()
+	requestCount := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requestCount++
+		w.WriteHeader(http.StatusOK)
+		if r.URL.RawQuery == "v=1" {
+			_, _ = w.Write([]byte(`{"type":"object","title":"v1"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"type":"object","title":"v2"}`))
+	}))
+	defer srv.Close()
+
+	store := &Store{
+		cacheDir: t.TempDir(),
+		cacheTTL: defaultCacheTTL,
+		client:   srv.Client(),
+	}
+
+	first, err := store.Load(srv.URL + "/schema.json?v=1")
+	require.NoError(t, err)
+	second, err := store.Load(srv.URL + "/schema.json?v=2")
+	require.NoError(t, err)
+	require.NotEqual(t, first, second)
+	require.Equal(t, 2, requestCount)
+
+	// Each query string keeps its own cached content on subsequent loads.
+	firstAgain, err := store.Load(srv.URL + "/schema.json?v=1")
+	require.NoError(t, err)
+	require.Equal(t, first, firstAgain)
+	require.Equal(t, 2, requestCount)
+}
+
 func TestLoadNotFound(t *testing.T) {
 	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
