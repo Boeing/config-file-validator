@@ -109,9 +109,17 @@ func blockScalarParentOffset(tokens []Token, indentIdx, scalarIdx int) (offset, 
 		case tok.Kind == TokDash:
 			offset, dropped = col, spaces
 			afterDash = true
-		case tok.Kind == TokSpace && tokens[k-1].Kind == TokDash:
-			spaces += len(tok.Raw)
-			continue
+		case tok.Kind == TokAnchor || tok.Kind == TokTag:
+			// Anchors and tags decorate the node; they are not its parent.
+		case tok.Kind == TokSpace && afterDash:
+			if tokens[k-1].Kind == TokDash {
+				// Extra spaces after a dash are removed when normalizing
+				// sequence spacing, so they do not shift the parent.
+				spaces += len(tok.Raw)
+				continue
+			}
+			// A space after a decorator still occupies a column, but does
+			// not select the node that owns the block scalar.
 		case afterDash:
 			offset, dropped = col, spaces
 			afterDash = false
