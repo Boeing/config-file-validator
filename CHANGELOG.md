@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Indent YAML block scalar content past the key column when the key follows a sequence dash (ex: `- sh: |`). The formatter previously indented it relative to the dash and produced invalid YAML.
+- Keep the value of YAML block scalars with an explicit indent indicator (ex: `-   sh: |2`) when the formatter removes extra spaces after a sequence dash. The content previously stayed in place while the key moved, which added leading spaces to the value.
 - Include URL query strings in SchemaStore cache keys so schemas fetched from different query parameters no longer collide in the local cache.
 - Fix relative references in remote SchemaStore schemas by resolving them against the original URL, reusing cached schema content.
 - Correct the command-line test paths in the contributor guide.
