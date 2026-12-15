@@ -1160,3 +1160,35 @@ func Test_schemaHTTPLoader(t *testing.T) {
 		require.Error(t, err)
 	})
 }
+
+func Test_JSONSchemaValidateUnsupportedScheme(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name   string
+		ref    string
+		scheme string
+	}{
+		{"vscode", "vscode://schemas/settings/machine", "vscode"},
+		{"ftp", "ftp://example.com/schema.json", "ftp"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			schemaPath := filepath.Join(t.TempDir(), "schema.json")
+			schema := `{"type":"object","properties":{"a":{"$ref":"` + tc.ref + `"}}}`
+			require.NoError(t, os.WriteFile(schemaPath, []byte(schema), 0o600))
+
+			valid, err := JSONSchemaValidate(tools.FileURL(schemaPath), []byte(`{"a":1}`))
+			require.False(t, valid)
+			require.EqualError(t, err, "schema validation failed: schema references unsupported URL scheme \""+
+				tc.scheme+"\" at \""+tc.ref+"\". Use an alternative schema with --schema-map or exclude this file.")
+		})
+	}
+
+	t.Run("schema URL itself", func(t *testing.T) {
+		t.Parallel()
+		valid, err := JSONSchemaValidate("vscode://schemas/settings/machine", []byte(`{}`))
+		require.False(t, valid)
+		require.ErrorContains(t, err, `unsupported URL scheme "vscode" at "vscode://schemas/settings/machine"`)
+	})
+}

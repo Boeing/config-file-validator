@@ -31,10 +31,10 @@ go test ./...
 Or run just the CLI functional tests:
 
 ```go
-go test ./cmd/validator/...
+go test ./cmd/cfv/...
 ```
 
-If you add a CLI-facing feature or fix, add a new `.txtar` file under `cmd/validator/testdata/` (see `basic.txtar` for the pattern) rather than testing manually.
+If you add a CLI-facing feature or fix, add a new `.txtar` file under `cmd/cfv/testdata/` (see `basic.txtar` for the pattern) rather than testing manually.
 
 ## Using AI Coding Agents
 
