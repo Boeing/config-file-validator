@@ -33,7 +33,7 @@ require (
 	github.com/sblinch/kdl-go v0.0.0-20260121213736-8b7053306ca6
 )
 
-require github.com/dlclark/regexp2 v1.12.0 // indirect
+require github.com/dlclark/regexp2 v1.12.0
 
 require (
 	github.com/agext/levenshtein v1.2.1 // indirect
