@@ -9,7 +9,7 @@ require (
 	github.com/go-git/go-git/v5 v5.19.4
 	github.com/gurkankaymak/hocon v1.4.1
 	github.com/hashicorp/go-envparse v0.1.0
-	github.com/hashicorp/hcl/v2 v2.25.0
+	github.com/hashicorp/hcl/v2 v2.26.0
 	github.com/lestrrat-go/helium v0.12.0
 	github.com/magiconair/properties v1.19.0
 	github.com/owenrumney/go-sarif/v3 v3.3.2
