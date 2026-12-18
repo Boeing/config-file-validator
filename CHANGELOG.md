@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Keep YAML mapping keys aligned in a compact nested sequence (ex: `- - run: |`) when formatting with an indent width other than 2. The key following the first one was indented past its sibling, which produced invalid YAML after a block scalar.
 - Keep anchor and tag tokens from shifting YAML block scalar indentation after a sequence dash.
 - Update the website's transitive `css-what` and `websocket-driver` dependencies.
 - Indent YAML block scalar content past the key column when the key follows a sequence dash (ex: `- sh: |`). The formatter previously indented it relative to the dash and produced invalid YAML.

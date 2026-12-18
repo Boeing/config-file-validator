@@ -1,4 +1,4 @@
-// Annotation phase: sets Structural, Line, ASTDepth, InSeq, SeqOffset, AtSeqItem, SequenceIndentDepth on tokens.
+// Annotation phase: sets Structural, Line, ASTDepth, InSeq, SeqOffset, AtSeqItem, SequenceIndentDepth, CompactSeqDepth on tokens.
 package yamlfmt
 
 import (
@@ -16,6 +16,7 @@ type lineMetadata struct {
 	inSeq               bool
 	seqOffset           int // number of ancestor non-dash sequence levels contributing +2 each
 	sequenceIndentDepth int // mapping-value sequence levels affecting indentation
+	compactSeqDepth     int // ancestor sequences starting after an earlier dash on the same line
 }
 
 // buildASTMetadata walks the yaml.v3 Node tree and returns metadata for each
@@ -36,18 +37,18 @@ func buildASTMetadata(src []byte, tokens []Token) (map[int]lineMetadata, error) 
 			}
 			return nil, fmt.Errorf("cannot determine document structure: %w", err)
 		}
-		collectMetadata(&root, meta, dashCols, 0, false, 0, 0)
+		collectMetadata(&root, meta, dashCols, 0, false, 0, 0, 0)
 	}
 	return meta, nil
 }
 
 //nolint:revive // inSeq is a recursive state parameter, not a control flag
 func collectMetadata(n *yaml.Node, meta map[int]lineMetadata, dashColumns map[int][]int,
-	depth int, inSeq bool, seqOffset, sequenceIndentDepth int) {
+	depth int, inSeq bool, seqOffset, sequenceIndentDepth, compactSeqDepth int) {
 	switch n.Kind {
 	case yaml.DocumentNode:
 		for _, c := range n.Content {
-			collectMetadata(c, meta, dashColumns, depth, false, seqOffset, sequenceIndentDepth)
+			collectMetadata(c, meta, dashColumns, depth, false, seqOffset, sequenceIndentDepth, compactSeqDepth)
 		}
 	case yaml.MappingNode:
 		for i := 0; i < len(n.Content); i += 2 {
@@ -58,7 +59,7 @@ func collectMetadata(n *yaml.Node, meta map[int]lineMetadata, dashColumns map[in
 			if existing, ok := meta[key.Line]; !ok || existing.depth > depth {
 				meta[key.Line] = lineMetadata{
 					depth: depth, inSeq: inSeq, seqOffset: seqOffset,
-					sequenceIndentDepth: sequenceIndentDepth,
+					sequenceIndentDepth: sequenceIndentDepth, compactSeqDepth: compactSeqDepth,
 				}
 			}
 			if i+1 < len(n.Content) {
@@ -73,7 +74,7 @@ func collectMetadata(n *yaml.Node, meta map[int]lineMetadata, dashColumns map[in
 					childSequenceIndentDepth++
 				}
 				collectMetadata(n.Content[i+1], meta, dashColumns, depth+1, false,
-					childOffset, childSequenceIndentDepth)
+					childOffset, childSequenceIndentDepth, compactSeqDepth)
 			}
 		}
 	case yaml.SequenceNode:
@@ -84,7 +85,7 @@ func collectMetadata(n *yaml.Node, meta map[int]lineMetadata, dashColumns map[in
 			if existing, ok := meta[n.Line]; !ok || existing.depth > depth {
 				meta[n.Line] = lineMetadata{
 					depth: depth, inSeq: true, seqOffset: seqOffset,
-					sequenceIndentDepth: sequenceIndentDepth,
+					sequenceIndentDepth: sequenceIndentDepth, compactSeqDepth: compactSeqDepth,
 				}
 			}
 		}
@@ -98,18 +99,26 @@ func collectMetadata(n *yaml.Node, meta map[int]lineMetadata, dashColumns map[in
 				if existing, ok := meta[item.Line]; !ok || existing.depth > depth {
 					meta[item.Line] = lineMetadata{
 						depth: depth, inSeq: true, seqOffset: seqOffset,
-						sequenceIndentDepth: sequenceIndentDepth,
+						sequenceIndentDepth: sequenceIndentDepth, compactSeqDepth: compactSeqDepth,
 					}
 				}
 			}
 			if item.Kind == yaml.SequenceNode {
 				// Nested sequence: inner items are one level deeper.
 				// Don't increment seqOffset — the dash handles positioning.
+				// A block sequence starting after an earlier dash on the same
+				// line ("- - key") is compact: it shifts content by the dash
+				// width (2) instead of a full indent level.
+				childCompactSeqDepth := compactSeqDepth
+				if item.Style&yaml.FlowStyle == 0 &&
+					hasEarlierSequenceDash(dashColumns[item.Line], item.Column) {
+					childCompactSeqDepth++
+				}
 				collectMetadata(item, meta, dashColumns, depth+1, true, seqOffset,
-					sequenceIndentDepth)
+					sequenceIndentDepth, childCompactSeqDepth)
 			} else {
 				collectMetadata(item, meta, dashColumns, depth, true, seqOffset,
-					sequenceIndentDepth)
+					sequenceIndentDepth, compactSeqDepth)
 			}
 		}
 	case yaml.ScalarNode, yaml.AliasNode:
@@ -119,7 +128,7 @@ func collectMetadata(n *yaml.Node, meta map[int]lineMetadata, dashColumns map[in
 			if existing, ok := meta[n.Line]; !ok || existing.depth > depth {
 				meta[n.Line] = lineMetadata{
 					depth: depth, inSeq: true, seqOffset: seqOffset,
-					sequenceIndentDepth: sequenceIndentDepth,
+					sequenceIndentDepth: sequenceIndentDepth, compactSeqDepth: compactSeqDepth,
 				}
 			}
 		}
@@ -169,6 +178,7 @@ func assignASTMetadata(tokens []Token, meta map[int]lineMetadata) {
 		tokens[i].InSeq = lm.inSeq
 		tokens[i].SeqOffset = lm.seqOffset
 		tokens[i].SequenceIndentDepth = lm.sequenceIndentDepth
+		tokens[i].CompactSeqDepth = lm.compactSeqDepth
 		// Propagate to preceding indent token (reindent operates on indent tokens).
 		indentIdx := findPrecedingIndent(tokens, i)
 		if indentIdx >= 0 {
@@ -176,6 +186,7 @@ func assignASTMetadata(tokens []Token, meta map[int]lineMetadata) {
 			tokens[indentIdx].InSeq = lm.inSeq
 			tokens[indentIdx].SeqOffset = lm.seqOffset
 			tokens[indentIdx].SequenceIndentDepth = lm.sequenceIndentDepth
+			tokens[indentIdx].CompactSeqDepth = lm.compactSeqDepth
 		}
 	}
 
@@ -197,6 +208,7 @@ func assignASTMetadata(tokens []Token, meta map[int]lineMetadata) {
 			tokens[indentIdx].InSeq = lm.inSeq
 			tokens[indentIdx].SeqOffset = lm.seqOffset
 			tokens[indentIdx].SequenceIndentDepth = lm.sequenceIndentDepth
+			tokens[indentIdx].CompactSeqDepth = lm.compactSeqDepth
 		}
 	}
 
@@ -230,6 +242,7 @@ func assignASTMetadata(tokens []Token, meta map[int]lineMetadata) {
 		var prevInSeq bool
 		var prevSeqOffset int
 		var prevSeqIndentDepth int
+		var prevCompactSeqDepth int
 		var prevIdx int
 		for j := i - 1; j >= 0; j-- {
 			if tokens[j].Kind == TokIndent && tokens[j].Structural && tokens[j].ASTDepth >= 0 {
@@ -244,6 +257,7 @@ func assignASTMetadata(tokens []Token, meta map[int]lineMetadata) {
 				prevInSeq = tokens[j].InSeq
 				prevSeqOffset = tokens[j].SeqOffset
 				prevSeqIndentDepth = tokens[j].SequenceIndentDepth
+				prevCompactSeqDepth = tokens[j].CompactSeqDepth
 				break
 			}
 		}
@@ -256,6 +270,7 @@ func assignASTMetadata(tokens []Token, meta map[int]lineMetadata) {
 		var nextInSeq bool
 		var nextSeqOffset int
 		var nextSeqIndentDepth int
+		var nextCompactSeqDepth int
 		var nextIdx int
 		for j := i + 1; j < len(tokens); j++ {
 			if tokens[j].Kind == TokIndent && tokens[j].Structural && tokens[j].ASTDepth >= 0 {
@@ -269,6 +284,7 @@ func assignASTMetadata(tokens []Token, meta map[int]lineMetadata) {
 				nextInSeq = tokens[j].InSeq
 				nextSeqOffset = tokens[j].SeqOffset
 				nextSeqIndentDepth = tokens[j].SequenceIndentDepth
+				nextCompactSeqDepth = tokens[j].CompactSeqDepth
 				nextIdx = j
 				break
 			}
@@ -305,6 +321,7 @@ func assignASTMetadata(tokens []Token, meta map[int]lineMetadata) {
 				tokens[i].InSeq = prevInSeq
 				tokens[i].SeqOffset = prevSeqOffset
 				tokens[i].SequenceIndentDepth = prevSeqIndentDepth
+				tokens[i].CompactSeqDepth = prevCompactSeqDepth
 				tokens[i].AtSeqItem = true
 			} else if commentSourceIndent > prevSourceIndent {
 				// Comment is deeper than prev structural line (it belongs to
@@ -313,12 +330,14 @@ func assignASTMetadata(tokens []Token, meta map[int]lineMetadata) {
 				tokens[i].InSeq = false
 				tokens[i].SeqOffset = prevSeqOffset
 				tokens[i].SequenceIndentDepth = prevSeqIndentDepth
+				tokens[i].CompactSeqDepth = prevCompactSeqDepth
 			} else {
 				// Same indent as prev (non-sequence): inherit directly.
 				tokens[i].ASTDepth = prevASTDepth
 				tokens[i].InSeq = prevInSeq
 				tokens[i].SeqOffset = prevSeqOffset
 				tokens[i].SequenceIndentDepth = prevSeqIndentDepth
+				tokens[i].CompactSeqDepth = prevCompactSeqDepth
 				tokens[i].AtSeqItem = false
 			}
 		} else if nextFound {
@@ -327,6 +346,7 @@ func assignASTMetadata(tokens []Token, meta map[int]lineMetadata) {
 			tokens[i].InSeq = nextInSeq
 			tokens[i].SeqOffset = nextSeqOffset
 			tokens[i].SequenceIndentDepth = nextSeqIndentDepth
+			tokens[i].CompactSeqDepth = nextCompactSeqDepth
 			// When the comment precedes a sequence-item dash, it should align
 			// with the dash (item indent), not the item's content (base + 2).
 			tokens[i].AtSeqItem = lineHasDash(tokens, nextIdx)
@@ -336,6 +356,7 @@ func assignASTMetadata(tokens []Token, meta map[int]lineMetadata) {
 			tokens[i].InSeq = false
 			tokens[i].SeqOffset = 0
 			tokens[i].SequenceIndentDepth = 0
+			tokens[i].CompactSeqDepth = 0
 		}
 	}
 }
@@ -344,8 +365,10 @@ func assignASTMetadata(tokens []Token, meta map[int]lineMetadata) {
 //
 //nolint:revive // inSeq/hasDash are structural properties, not control flags
 func computeNewIndent(astDepth int, inSeq, hasDash bool, seqOffset,
-	sequenceIndentDepth, targetWidth int, indentSequences bool) int {
-	base := astDepth*targetWidth + seqOffset*2
+	sequenceIndentDepth, compactSeqDepth, targetWidth int, indentSequences bool) int {
+	// Each compact sequence level ("- - key") contributes the dash width
+	// (2) rather than a full indent level, so subtract the difference.
+	base := astDepth*targetWidth + seqOffset*2 - compactSeqDepth*(targetWidth-2)
 	if !indentSequences {
 		base -= sequenceIndentDepth * targetWidth
 		if base < 0 {
