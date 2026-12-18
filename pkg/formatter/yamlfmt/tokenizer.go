@@ -56,11 +56,15 @@ type Token struct {
 	// SequenceIndentDepth is the number of ancestor sequences that are direct
 	// mapping values and therefore contribute optional indentation.
 	SequenceIndentDepth int
+	// CompactSeqDepth is the number of ancestor sequences that start on the
+	// same line as an earlier dash (ex: "- - key"). Each such level shifts
+	// content by the dash width (2), not by the configured indent width.
+	CompactSeqDepth int
 }
 
 // AnnotatedTokens wraps a token slice that has been through the annotation
 // phase. The annotation phase sets Structural, Line, ASTDepth, InSeq,
-// SeqOffset, AtSeqItem, and SequenceIndentDepth on each token.
+// SeqOffset, AtSeqItem, SequenceIndentDepth, and CompactSeqDepth on each token.
 //
 // Phases that depend on annotation data (reindentTokens, sortKeys) accept
 // this type instead of []Token. This makes the compiler reject calls to

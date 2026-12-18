@@ -1,4 +1,4 @@
-// Reindentation phase: reads annotation fields (ASTDepth, InSeq, SeqOffset). Writes Token.Raw on TokIndent and TokBlockScalar.
+// Reindentation phase: reads annotation fields (ASTDepth, InSeq, SeqOffset, SequenceIndentDepth, CompactSeqDepth). Writes Token.Raw on TokIndent and TokBlockScalar.
 package yamlfmt
 
 import (
@@ -26,7 +26,7 @@ func reindentTokens(at AnnotatedTokens, targetWidth int, indentSequences bool) {
 			hasDash := lineHasDash(tokens, i) || tokens[i].AtSeqItem
 			newIndent = computeNewIndent(tokens[i].ASTDepth, tokens[i].InSeq,
 				hasDash, tokens[i].SeqOffset, tokens[i].SequenceIndentDepth,
-				targetWidth, indentSequences)
+				tokens[i].CompactSeqDepth, targetWidth, indentSequences)
 			lastDelta = newIndent - oldIndent
 		} else {
 			// Non-structural indent: shift by lastDelta.
