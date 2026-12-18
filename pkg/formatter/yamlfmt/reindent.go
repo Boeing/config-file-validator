@@ -110,7 +110,8 @@ func blockScalarParentOffset(tokens []Token, indentIdx, scalarIdx int) (offset, 
 			offset, dropped = col, spaces
 			afterDash = true
 		case tok.Kind == TokAnchor || tok.Kind == TokTag:
-			// Anchors and tags decorate the node; they are not its parent.
+			// A decorated mapping starts at its first property, not at the key.
+			continue
 		case tok.Kind == TokSpace && afterDash:
 			if tokens[k-1].Kind == TokDash {
 				// Extra spaces after a dash are removed when normalizing
@@ -118,8 +119,8 @@ func blockScalarParentOffset(tokens []Token, indentIdx, scalarIdx int) (offset, 
 				spaces += len(tok.Raw)
 				continue
 			}
-			// A space after a decorator still occupies a column, but does
-			// not select the node that owns the block scalar.
+			// Ignore the separator after a tag or anchor as well.
+			continue
 		case afterDash:
 			offset, dropped = col, spaces
 			afterDash = false

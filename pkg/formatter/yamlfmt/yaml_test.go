@@ -271,6 +271,16 @@ func TestAnchoredAndTaggedBlockScalarAfterSequenceDash(t *testing.T) {
 			want: "items:\n  - &scalar |\n    text\n",
 		},
 		{
+			name: "anchor before mapping key",
+			src:  "items:\n  - &key anchored: |\n      text\n",
+			want: "items:\n  - &key anchored: |\n      text\n",
+		},
+		{
+			name: "tag before mapping key",
+			src:  "items:\n  - !!str tagged: |\n      text\n",
+			want: "items:\n  - !!str tagged: |\n      text\n",
+		},
+		{
 			name: "tag after dash",
 			src:  "items:\n  - !!str |\n    text\n",
 			want: "items:\n  - !!str |\n    text\n",
