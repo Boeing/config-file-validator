@@ -256,6 +256,70 @@ func TestExplicitIndentBlockScalarAfterSequenceDash(t *testing.T) {
 	}
 }
 
+// TestAnchoredAndTaggedBlockScalarAfterSequenceDash verifies that anchors and
+// tags after a sequence dash do not change the block scalar parent offset.
+func TestAnchoredAndTaggedBlockScalarAfterSequenceDash(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		src  string
+		want string
+	}{
+		{
+			name: "anchor after dash",
+			src:  "items:\n  - &scalar |\n    text\n",
+			want: "items:\n  - &scalar |\n    text\n",
+		},
+		{
+			name: "anchor before mapping key",
+			src:  "items:\n  - &key anchored: |\n      text\n",
+			want: "items:\n  - &key anchored: |\n      text\n",
+		},
+		{
+			name: "tag before mapping key",
+			src:  "items:\n  - !!str tagged: |\n      text\n",
+			want: "items:\n  - !!str tagged: |\n      text\n",
+		},
+		{
+			name: "tag after dash",
+			src:  "items:\n  - !!str |\n    text\n",
+			want: "items:\n  - !!str |\n    text\n",
+		},
+		{
+			name: "anchor and tag after dash",
+			src:  "items:\n  - &scalar !!str |\n    text\n",
+			want: "items:\n  - &scalar !!str |\n    text\n",
+		},
+		{
+			name: "over-indented anchored content",
+			src:  "items:\n  - &scalar |\n      text\n",
+			want: "items:\n  - &scalar |\n    text\n",
+		},
+		{
+			name: "over-indented tagged content",
+			src:  "items:\n  - !!str |\n      text\n",
+			want: "items:\n  - !!str |\n    text\n",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			formatted, err := f.Format([]byte(tt.src), defaultOpts)
+			require.NoError(t, err)
+			require.Equal(t, tt.want, string(formatted))
+
+			second, err := f.Format(formatted, defaultOpts)
+			require.NoError(t, err)
+			require.Equal(t, formatted, second)
+
+			var before, after any
+			require.NoError(t, yaml.Unmarshal([]byte(tt.src), &before))
+			require.NoError(t, yaml.Unmarshal(formatted, &after))
+			require.Equal(t, before, after)
+		})
+	}
+}
+
 // TestInvalidYAMLReturnsError verifies that unparseable input returns an error.
 func TestInvalidYAMLReturnsError(t *testing.T) {
 	t.Parallel()
