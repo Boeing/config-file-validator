@@ -1,10 +1,12 @@
 package inifmt_test
 
 import (
+	"os"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"gopkg.in/ini.v1"
 
 	"github.com/Boeing/config-file-validator/v3/pkg/formatter/inifmt"
 )
@@ -190,4 +192,41 @@ func Test_INI_MultilineValuesKeepBlankAndCommentLines(t *testing.T) {
 	got, err := inifmt.Formatter{}.Format([]byte(src), inifmt.DefaultOptions())
 	require.NoError(t, err)
 	require.Equal(t, src, string(got))
+}
+
+// Test_INI_BackslashContinuationValuesUnchanged asserts that a line after a
+// value ending in a backslash stays part of that value. ini.v1 with default
+// options, as the INI validator loads files, and git read it that way, so
+// formatting, with or without sorted keys, must leave every value as it was.
+func Test_INI_BackslashContinuationValuesUnchanged(t *testing.T) {
+	t.Parallel()
+	src, err := os.ReadFile("testdata/backslash_continuation.input.ini")
+	require.NoError(t, err)
+
+	for _, sortKeys := range []bool{false, true} {
+		opts := inifmt.DefaultOptions()
+		opts.SortKeys = sortKeys
+
+		got, err := inifmt.Formatter{}.Format(src, opts)
+		require.NoError(t, err)
+		require.Equal(t, iniValues(t, src), iniValues(t, got), "SortKeys=%v changed a value:\n%s", sortKeys, got)
+	}
+}
+
+// iniValues returns every key's value by section, as ini.v1 reads src with
+// default options.
+func iniValues(t *testing.T, src []byte) map[string]map[string]string {
+	t.Helper()
+	f, err := ini.Load(src)
+	require.NoError(t, err)
+
+	values := map[string]map[string]string{}
+	for _, sec := range f.Sections() {
+		keys := map[string]string{}
+		for _, k := range sec.Keys() {
+			keys[k.Name()] = k.String()
+		}
+		values[sec.Name()] = keys
+	}
+	return values
 }

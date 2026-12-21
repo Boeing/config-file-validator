@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Keep a line after an INI value ending in a backslash (ex: a `.gitconfig` alias split across lines) as part of that value when formatting, as git and the INI validator read it. The formatter previously reformatted it as a new key, which changed the value (`--format=%h` became `--format = %h`) or failed with `key-value delimiter not found`.
 - Keep anchor and tag tokens from shifting YAML block scalar indentation after a sequence dash.
 - Update the website's transitive `css-what` and `websocket-driver` dependencies.
 - Indent YAML block scalar content past the key column when the key follows a sequence dash (ex: `- sh: |`). The formatter previously indented it relative to the dash and produced invalid YAML.
