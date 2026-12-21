@@ -38,8 +38,9 @@ func DefaultOptions() formatter.Options {
 // Format returns the canonically formatted version of src.
 // Returns an error if src cannot be parsed as an INI file.
 //
-// Line continuation (trailing backslash joining next line) is disabled.
-// Backslashes in values are treated as literal characters.
+// A line after a value ending in a backslash is part of that value, as the
+// validator and git read it, so it is kept verbatim rather than reformatted
+// as a key. Backslashes elsewhere in values are literal characters.
 func (Formatter) Format(src []byte, opts formatter.Options) ([]byte, error) {
 	// Validate with library — catches structural errors the tokenizer won't.
 	loadOpts := ini.LoadOptions{

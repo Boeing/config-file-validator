@@ -1,0 +1,20 @@
+# A line after an INI value ending in a backslash is more of that value,
+# as git and the INI validator read it. Formatting must not rewrite it as a
+# new key, which would change the git alias below.
+exec cfv format --fix --no-config .gitconfig
+cmp .gitconfig expected.gitconfig
+
+# Formatting again changes nothing
+exec cfv format --no-config .gitconfig
+! stdout '~'
+
+-- .gitconfig --
+[alias]
+	lg = log --graph \
+	--format=%h
+	co=checkout
+-- expected.gitconfig --
+[alias]
+lg = log --graph \
+--format=%h
+co = checkout

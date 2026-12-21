@@ -19,8 +19,10 @@ func printFormatted(f *File, opts formatter.Options) []byte {
 			continue
 		}
 
-		// Blank line before sections (except the very first output line).
-		if len(sec.Header.Raw) > 0 && buf.Len() > 0 {
+		// Blank line before sections (except the very first output line),
+		// unless the blank line that ends a backslash-continued value is
+		// already there.
+		if len(sec.Header.Raw) > 0 && buf.Len() > 0 && !bytes.HasSuffix(buf.Bytes(), []byte("\n\n")) {
 			buf.WriteByte('\n')
 		}
 
