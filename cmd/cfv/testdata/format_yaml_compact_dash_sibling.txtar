@@ -1,0 +1,16 @@
+# A standalone dash belongs to the inner list even when its previous key moves left.
+exec cfv format --fix --no-config --no-editorconfig --indent=4 list.yaml
+cmp list.yaml want.yaml
+exec cfv format --no-config --no-editorconfig --indent=4 list.yaml
+exec cfv check --no-schema --no-config list.yaml
+
+-- list.yaml --
+- -
+      a: 1
+  -
+      b: 2
+-- want.yaml --
+- -
+    a: 1
+  -
+    b: 2

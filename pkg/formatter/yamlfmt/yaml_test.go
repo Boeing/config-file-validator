@@ -174,6 +174,57 @@ func TestInlineNestedSequenceIsIdempotent(t *testing.T) {
 	require.Equal(t, formatted, second)
 }
 
+// TestCompactNestedSequenceIndentWidth4 verifies that a mapping inside a
+// compact nested sequence ("- - key") keeps its continuation keys aligned
+// with the first key when the indent width is not 2. Each dash shifts the
+// key by 2 columns, not by a full indent level; counting it as a full
+// level indented the following key past its sibling and produced invalid
+// YAML after a block scalar.
+func TestCompactNestedSequenceIndentWidth4(t *testing.T) {
+	t.Parallel()
+	opts := defaultOpts
+	opts.IndentWidth = 4
+	tests := []struct {
+		name string
+		src  string
+	}{
+		{
+			name: "key after block scalar",
+			src:  "items:\n    - - run: |\n            echo hi\n        name: demo\n",
+		},
+		{
+			name: "continuation key",
+			src:  "items:\n    - - run: echo hi\n        name: demo\n",
+		},
+		{
+			name: "second inner item",
+			src:  "matrix:\n    - - 1\n      - 2\n    - - 3\n",
+		},
+		{
+			name: "nested mapping under continuation key",
+			src:  "items:\n    - - run: echo hi\n        name:\n            sub: demo\n",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			formatted, err := f.Format([]byte(tt.src), opts)
+			require.NoError(t, err)
+			require.Equal(t, tt.src, string(formatted))
+
+			second, err := f.Format(formatted, opts)
+			require.NoError(t, err)
+			require.Equal(t, formatted, second)
+
+			var before, after any
+			require.NoError(t, yaml.Unmarshal([]byte(tt.src), &before))
+			require.NoError(t, yaml.Unmarshal(formatted, &after),
+				"formatted output must be valid YAML")
+			require.Equal(t, before, after)
+		})
+	}
+}
+
 // TestBlockScalarUnderSequenceMappingKey verifies that block scalar content
 // under a key that follows a sequence dash is indented past the key column.
 // Indenting it relative to the dash produces invalid YAML.
