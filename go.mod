@@ -25,7 +25,7 @@ require (
 )
 
 require (
-	cuelang.org/go v0.18.0
+	cuelang.org/go v0.18.1
 	github.com/editorconfig/editorconfig-core-go/v2 v2.6.5
 	github.com/fsnotify/fsnotify v1.10.1
 	github.com/pmezard/go-difflib v1.0.0
