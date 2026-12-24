@@ -89,7 +89,24 @@ func collectMetadata(n *yaml.Node, meta map[int]lineMetadata, dashColumns map[in
 				}
 			}
 		}
-		for _, item := range n.Content {
+		for i, item := range n.Content {
+			// For a dash on its own line, yaml.v3 locates the item at its
+			// content. The first dash is already recorded above. For later
+			// items, look only as far back as the previous sibling.
+			if i > 0 && n.Style&yaml.FlowStyle == 0 {
+				for line := item.Line; line > n.Content[i-1].Line; line-- {
+					if !slices.Contains(dashColumns[line], n.Column) {
+						continue
+					}
+					if _, exists := meta[line]; !exists && line < item.Line {
+						meta[line] = lineMetadata{
+							depth: depth, inSeq: true, seqOffset: seqOffset,
+							sequenceIndentDepth: sequenceIndentDepth, compactSeqDepth: compactSeqDepth,
+						}
+					}
+					break
+				}
+			}
 			// Record the start line of each sequence item at this depth.
 			// yaml.v3 locates a nested sequence at its inner dash. Preserve the
 			// parent depth only when an earlier dash shares that source line;
@@ -204,6 +221,8 @@ func assignASTMetadata(tokens []Token, meta map[int]lineMetadata) {
 		// (a TokKey on the same line would have already set it in pass 1).
 		indentIdx := findPrecedingIndent(tokens, i)
 		if indentIdx >= 0 && tokens[indentIdx].ASTDepth < 0 {
+			// A standalone sibling dash may have no node on its own line.
+			tokens[indentIdx].Structural = true
 			tokens[indentIdx].ASTDepth = lm.depth
 			tokens[indentIdx].InSeq = lm.inSeq
 			tokens[indentIdx].SeqOffset = lm.seqOffset
