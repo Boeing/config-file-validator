@@ -390,30 +390,60 @@ func (c *CLI) validateSchema(v validator.Validator, content []byte, filePath str
 	return true, nil, nil
 }
 
+// lookupSchemaMap returns the schema mapped to filePath, first match wins.
+//
+// A pattern without a path separator matches the file name at any depth.
+// A pattern with one matches the file's path, either in full or relative to
+// the current working directory, which is also the base for schema paths.
 func (c *CLI) lookupSchemaMap(filePath string) (string, bool) {
 	if len(c.schemaMap) == 0 {
 		return "", false
 	}
+
 	baseName := filepath.Base(filePath)
+	fullPaths := []string{filepath.ToSlash(filePath)}
+	if relPath, ok := relativeToWorkingDir(filePath); ok {
+		fullPaths = append(fullPaths, filepath.ToSlash(relPath))
+	}
+
 	for _, m := range c.schemaMap {
-		if !tools.IsGlobPattern(m.Pattern) {
-			if m.Pattern == baseName {
+		pattern := filepath.ToSlash(m.Pattern)
+		targets := []string{baseName}
+		if strings.Contains(pattern, "/") {
+			pattern = filepath.ToSlash(filepath.Clean(pattern))
+			targets = fullPaths
+		}
+		for _, target := range targets {
+			if matchesSchemaPattern(pattern, target) {
 				return m.SchemaPath, true
 			}
-			continue
-		}
-		// If pattern has no path separator, match against basename only.
-		// "*.json" matches any JSON file regardless of directory depth.
-		target := filePath
-		if !strings.Contains(m.Pattern, "/") {
-			target = baseName
-		}
-		matched, err := doublestar.PathMatch(m.Pattern, target)
-		if err == nil && matched {
-			return m.SchemaPath, true
 		}
 	}
 	return "", false
+}
+
+// matchesSchemaPattern reports whether target matches pattern. Both use
+// forward slashes. Patterns without glob characters must match exactly.
+func matchesSchemaPattern(pattern, target string) bool {
+	if !tools.IsGlobPattern(pattern) {
+		return pattern == target
+	}
+	matched, err := doublestar.Match(pattern, target)
+	return err == nil && matched
+}
+
+// relativeToWorkingDir returns filePath relative to the current working directory.
+func relativeToWorkingDir(filePath string) (string, bool) {
+	wd, err := os.Getwd()
+	if err != nil {
+		return "", false
+	}
+	absPath, err := filepath.Abs(filePath)
+	if err != nil {
+		return "", false
+	}
+	relPath, err := filepath.Rel(wd, absPath)
+	return relPath, err == nil
 }
 
 func validateWithExternal(

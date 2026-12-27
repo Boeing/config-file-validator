@@ -117,6 +117,8 @@ cfv check \
 
 Schema paths can be URLs, absolute paths, or relative paths. Relative paths are resolved from the current working directory.
 
+A pattern without a `/` matches the file name in any directory. A pattern with a `/` matches the path relative to the current working directory, or the full path.
+
 ```shell
 cfv check --schema-map="package.json:https://json.schemastore.org/package.json" .
 cfv check --schema-map="deploy/*.xml:/opt/schemas/config.xsd" .
