@@ -1,0 +1,60 @@
+# --schema-map patterns with a directory match paths relative to the working directory
+
+# Glob with a directory
+! exec cfv check --schema-map=deploy/*.json:schema.json .
+stdout '×.*deploy.bad.json'
+stdout 'error: schema'
+stdout '✓.*other.bad.json'
+
+# Exact path
+! exec cfv check --schema-map=deploy/bad.json:schema.json .
+stdout '×.*deploy.bad.json'
+stdout '✓.*other.bad.json'
+
+# Leading ./
+! exec cfv check --schema-map=./deploy/*.json:schema.json .
+stdout '×.*deploy.bad.json'
+stdout '✓.*other.bad.json'
+
+# ./ limits the match to the working directory
+exec cfv check --schema-map=./bad.json:schema.json .
+stdout '✓.*deploy.bad.json'
+
+# The pattern is relative to the working directory, not to the search path
+! exec cfv check --schema-map=deploy/*.json:schema.json deploy
+stdout '×.*deploy.bad.json'
+
+# The mapping satisfies --require-schema
+exec cfv check --require-schema --schema-map=deploy/good.json:schema.json deploy/good.json
+stdout '✓.*deploy.good.json'
+
+# Absolute paths still match
+! exec cfv check --schema-map=**/deploy/*.json:schema.json .
+stdout '×.*deploy.bad.json'
+stdout '✓.*other.bad.json'
+
+# Config file
+! exec cfv check --config=cfv.toml deploy other
+stdout '×.*deploy.bad.json'
+stdout '✓.*other.bad.json'
+
+-- cfv.toml --
+[schema-map]
+"deploy/*.json" = "schema.json"
+-- schema.json --
+{
+  "type": "object",
+  "properties": { "port": { "type": "integer" } }
+}
+-- deploy/good.json --
+{
+  "port": 8080
+}
+-- deploy/bad.json --
+{
+  "port": "eighty"
+}
+-- other/bad.json --
+{
+  "port": "eighty"
+}
