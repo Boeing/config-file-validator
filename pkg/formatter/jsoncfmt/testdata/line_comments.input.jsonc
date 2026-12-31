@@ -1,0 +1,19 @@
+{
+  // Comment before a value.
+  "editor.tabSize": // Match the formatter.
+    2,
+  "editor.insertSpaces": true,
+  "nestedObject": // Nested object on the next line.
+    {
+      "enabled": true,
+      "label": // Inline comment inside nested object.
+        "demo",
+    },
+  "nestedArray": // Nested array on the next line.
+    [
+      // Comment before an element.
+      "alpha",
+      "beta",
+    ],
+  "blockComment": /* keep inline */ 42
+}

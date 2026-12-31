@@ -541,6 +541,81 @@ func TestInlineCommentPreservation(t *testing.T) {
 	}
 }
 
+// TestLineCommentBeforeValue verifies that a // comment between a colon and a
+// value keeps the value on the next line and the surrounding collection
+// expanded. Block comments keep their inline behavior.
+func TestLineCommentBeforeValue(t *testing.T) {
+	t.Parallel()
+	opts := defaultOpts
+
+	tests := []struct {
+		name  string
+		input string
+		want  string
+	}{
+		{
+			name:  "line_comment_before_value",
+			input: "{\n  \"editor.tabSize\": // Match the formatter.\n    2,\n  \"editor.insertSpaces\": true\n}\n",
+			want:  "{\n  \"editor.tabSize\": // Match the formatter.\n  2,\n  \"editor.insertSpaces\": true,\n}\n",
+		},
+		{
+			name:  "line_comment_before_value_inline_object",
+			input: "{\"key\": // comment\n \"value\"}\n",
+			want:  "{\n  \"key\": // comment\n  \"value\",\n}\n",
+		},
+		{
+			name:  "line_comment_before_nested_object",
+			input: "{\n  \"outer\": // object\n  {\"inner\": 1},\n  \"next\": 2\n}\n",
+			want:  "{\n  \"outer\": // object\n  { \"inner\": 1 },\n  \"next\": 2,\n}\n",
+		},
+		{
+			name:  "line_comment_before_nested_array",
+			input: "{\n  \"outer\": // array\n  [1, 2],\n  \"next\": 2\n}\n",
+			want:  "{\n  \"outer\": // array\n  [1, 2],\n  \"next\": 2,\n}\n",
+		},
+		{
+			name:  "line_comment_before_array_element",
+			input: "[\n  1,\n  // second\n  2\n]\n",
+			want:  "[\n  1,\n  // second\n  2,\n]\n",
+		},
+		{
+			name:  "line_comment_before_closing_brace",
+			input: "{\"key\": \"value\" // note\n}\n",
+			want:  "{\n  \"key\": \"value\",\n// note\n}\n",
+		},
+		{
+			name:  "line_comment_before_comma",
+			input: "{\n  \"a\": 1 // note\n  ,\n  \"b\": 2\n}\n",
+			want:  "{\n  \"a\": 1 // note\n  ,\n  \"b\": 2,\n}\n",
+		},
+		{
+			name:  "block_comment_before_value_stays_inline",
+			input: "{\n  \"key\": /* note */ 1,\n}\n",
+			want:  "{\n  \"key\": /* note */ 1,\n}\n",
+		},
+		{
+			name:  "block_comment_with_slashes_stays_inline",
+			input: "{\"key\": /* http://example.com */ \"value\"}\n",
+			want:  "{ \"key\": /* http://example.com */ \"value\" }\n",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := f.Format([]byte(tc.input), opts)
+			require.NoError(t, err)
+			require.Equal(t, tc.want, string(got))
+
+			_, parseErr := hujson.Parse(got)
+			require.NoError(t, parseErr, "formatted output must be valid JSONC")
+
+			got2, err := f.Format(got, opts)
+			require.NoError(t, err)
+			require.Equal(t, string(got), string(got2), "format must be idempotent")
+		})
+	}
+}
+
 // TestConciseArrayFillFormat verifies the fill layout for all-numeric arrays.
 // Matches prettier's isConciselyPrintedArray + printArrayElementsConcisely behavior.
 func TestConciseArrayFillFormat(t *testing.T) {

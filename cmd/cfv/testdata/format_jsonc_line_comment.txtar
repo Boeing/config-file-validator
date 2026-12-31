@@ -1,0 +1,25 @@
+# JSONC line comment before a value stays valid after format --fix (issue #770)
+
+exec cfv format --no-config --fix settings.jsonc
+stdout '✓'
+cmp settings.jsonc settings_expected.jsonc
+
+# Second format pass leaves the file unchanged
+exec cfv format --no-config --fix settings.jsonc
+cmp settings.jsonc settings_expected.jsonc
+
+exec cfv check --no-config settings.jsonc
+stdout '✓'
+
+-- settings.jsonc --
+{
+  "editor.tabSize": // Match the formatter.
+    2,
+  "editor.insertSpaces": true
+}
+-- settings_expected.jsonc --
+{
+  "editor.tabSize": // Match the formatter.
+  2,
+  "editor.insertSpaces": true,
+}

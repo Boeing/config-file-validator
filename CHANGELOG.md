@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Keep JSONC line comments between a colon and a value on their own line when formatting, so values and trailing commas are no longer moved into the comment (#770).
 - Keep anchor and tag tokens from shifting YAML block scalar indentation after a sequence dash.
 - Update the website's transitive `css-what` and `websocket-driver` dependencies.
 - Indent YAML block scalar content past the key column when the key follows a sequence dash (ex: `- sh: |`). The formatter previously indented it relative to the dash and produced invalid YAML.
