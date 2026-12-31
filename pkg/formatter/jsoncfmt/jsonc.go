@@ -200,7 +200,7 @@ func (fs *formatState) formatObject(obj *hujson.Object, depth int) {
 				obj.AfterExtra = hujson.Extra(s + closeIndent)
 			}
 		} else {
-			obj.AfterExtra = clearWhitespace(obj.AfterExtra)
+			obj.AfterExtra = nil
 		}
 		return
 	}
@@ -249,18 +249,19 @@ func (fs *formatState) formatObject(obj *hujson.Object, depth int) {
 		m.Name.AfterExtra = nil
 
 		// Single space between colon and value, preserving inline comments.
-		if hasComment(m.Value.BeforeExtra) {
-			s := strings.TrimSpace(string(m.Value.BeforeExtra))
-			m.Value.BeforeExtra = hujson.Extra(" " + s + " ")
-		} else {
-			m.Value.BeforeExtra = hujson.Extra(" ")
-		}
-		m.Value.AfterExtra = clearWhitespace(m.Value.AfterExtra)
+		// A line comment keeps the value on the next line.
+		lineBreak := hasLineComment(m.Value.BeforeExtra)
+		m.Value.BeforeExtra = normalizeValueBeforeExtra(m.Value.BeforeExtra, childIndent)
+		m.Value.AfterExtra = clearWhitespace(m.Value.AfterExtra, childIndent)
 
 		// Recurse into nested structures.
 		// Set key prefix so inline checks account for the full line width:
 		// indent + "key": value
-		fs.keyPrefixLen = len(m.Name.Value.(hujson.Literal)) + 2 // key + ": "
+		if lineBreak {
+			fs.keyPrefixLen = 0
+		} else {
+			fs.keyPrefixLen = len(m.Name.Value.(hujson.Literal)) + 2 // key + ": "
+		}
 		fs.formatValue(&m.Value, depth+1)
 		fs.keyPrefixLen = 0
 	}
@@ -295,7 +296,7 @@ func (fs *formatState) formatArray(arr *hujson.Array, depth int) {
 				arr.AfterExtra = hujson.Extra(s + closeIndent)
 			}
 		} else {
-			arr.AfterExtra = clearWhitespace(arr.AfterExtra)
+			arr.AfterExtra = nil
 		}
 		return
 	}
@@ -346,7 +347,7 @@ func (fs *formatState) formatArray(arr *hujson.Array, depth int) {
 				arr.Elements[i].BeforeExtra = addBlankLine(arr.Elements[i].BeforeExtra)
 			}
 		}
-		arr.Elements[i].AfterExtra = clearWhitespace(arr.Elements[i].AfterExtra)
+		arr.Elements[i].AfterExtra = clearWhitespace(arr.Elements[i].AfterExtra, childIndent)
 		// Array elements are on their own lines — no key prefix.
 		savedKeyPrefix := fs.keyPrefixLen
 		fs.keyPrefixLen = 0
@@ -527,6 +528,9 @@ func inlineValueLength(v *hujson.Value) int {
 		if len(val.Members) == 0 {
 			return 2 // {}
 		}
+		if hasLineComment(val.AfterExtra) {
+			return -1
+		}
 		// If AfterExtra has a comment, include its inline length.
 		afterLen := 0
 		if hasComment(val.AfterExtra) {
@@ -555,6 +559,9 @@ func inlineValueLength(v *hujson.Value) int {
 			}
 			total += len(m.Name.Value.(hujson.Literal)) // key
 			total += 2                                  // ": "
+			if hasLineComment(m.Value.BeforeExtra) || hasLineComment(m.Value.AfterExtra) {
+				return -1
+			}
 			// Include inline comment between colon and value if present.
 			if hasComment(m.Value.BeforeExtra) {
 				s := strings.TrimSpace(string(m.Value.BeforeExtra))
@@ -570,6 +577,9 @@ func inlineValueLength(v *hujson.Value) int {
 	case *hujson.Array:
 		if len(val.Elements) == 0 {
 			return 2 // []
+		}
+		if hasLineComment(val.AfterExtra) {
+			return -1
 		}
 		if shouldBreakArray(val) {
 			return -1 // prettier always expands these
@@ -674,6 +684,43 @@ func hasComment(extra hujson.Extra) bool {
 	return strings.Contains(s, "//") || strings.Contains(s, "/*")
 }
 
+// hasLineComment reports whether extra contains a // line comment. A //
+// inside a block comment does not count.
+func hasLineComment(extra hujson.Extra) bool {
+	s := string(extra)
+	for {
+		s = strings.TrimLeft(s, " \t\r\n")
+		if s == "" {
+			return false
+		}
+		if strings.HasPrefix(s, "//") {
+			return true
+		}
+		if !strings.HasPrefix(s, "/*") {
+			return false
+		}
+		end := strings.Index(s[2:], "*/")
+		if end < 0 {
+			return false
+		}
+		s = s[2+end+2:]
+	}
+}
+
+// normalizeValueBeforeExtra formats the trivia between a colon and its value.
+// Line comments keep the value on the next line at lineIndent, while block
+// comments stay inline.
+func normalizeValueBeforeExtra(extra hujson.Extra, lineIndent string) hujson.Extra {
+	if !hasComment(extra) {
+		return hujson.Extra(" ")
+	}
+	s := strings.TrimSpace(string(extra))
+	if hasLineComment(extra) {
+		return hujson.Extra(" " + s + lineIndent)
+	}
+	return hujson.Extra(" " + s + " ")
+}
+
 // reindentClosingExtra preserves a comment that starts on the same line as
 // the final value. Other comments and whitespace use the collection's closing
 // indentation.
@@ -756,12 +803,14 @@ func addBlankLine(extra hujson.Extra) hujson.Extra {
 }
 
 // clearWhitespace removes whitespace from Extra but preserves comments.
-func clearWhitespace(extra hujson.Extra) hujson.Extra {
-	if extra == nil {
+// A line comment keeps a trailing line break and indent so the following
+// comma stays outside the comment.
+func clearWhitespace(extra hujson.Extra, lineIndent string) hujson.Extra {
+	if extra == nil || !hasComment(extra) {
 		return nil
 	}
-	if !hasComment(extra) {
-		return nil
+	if hasLineComment(extra) {
+		return hujson.Extra(" " + strings.TrimSpace(string(extra)) + lineIndent)
 	}
 	// Has a comment — preserve it (inline comments after values).
 	s := string(extra)
